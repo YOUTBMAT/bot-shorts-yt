@@ -56,6 +56,7 @@ class ResumoTest(unittest.TestCase):
             mock.patch.object(bot_main, "escolher_fundo_e_criar_video", return_value="out.mp4"),
             mock.patch.object(bot_main, "validar_video_final", return_value=True),
             mock.patch.object(bot_main, "fazer_upload_youtube", return_value="id1"),
+            mock.patch.object(bot_main, "HISTORICO_PATH", os.path.join(self.tmp.name, "historico_roteiros.json")),
         ]
         for p in patches:
             p.start()
