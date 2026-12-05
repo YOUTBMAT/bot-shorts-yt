@@ -4,10 +4,6 @@
 # renomear/alterar essa interface sem aviso.
 google-genai>=1.0.0,<3.0.0
 
-# elevenlabs: mesma lógica — client.text_to_speech.convert() é estável desde
-# a 1.x. Teto <3.0.0 evita quebra silenciosa em uma futura major.
-elevenlabs>=1.0.0,<3.0.0
-
 # edge-tts: síntese de voz via Microsoft Edge TTS.
 edge-tts
 

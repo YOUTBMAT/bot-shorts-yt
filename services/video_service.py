@@ -12,14 +12,13 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 from faster_whisper import WhisperModel
 from moviepy.editor import (
     VideoFileClip,
     AudioFileClip,
     CompositeAudioClip,
     VideoClip,
-    TextClip,
     CompositeVideoClip,
     concatenate_videoclips,
 )
@@ -57,6 +56,7 @@ VIDEO_WIDTH: int = 1080
 # (1921,1080,3) (1918,1080,1)`.
 VIDEO_HEIGHT: int = round(VIDEO_WIDTH / ASPECT_RATIO)
 CROP_OFFSET_MAX_FRACTION: float = 0.35  # quanto do espaço sobrando o corte pode usar p/ não centralizar
+SHORT_DURACAO_MAXIMA: float = 180.0  # segundos; limite de duração de um YouTube Short
 DURACAO_MINIMA_SEGURANCA: float = 0.05  # segundos; piso usado contra timestamps/durações degeneradas
 
 # --- Múltiplos B-rolls por vídeo (Fase 4) ---
@@ -950,10 +950,9 @@ def _criar_barra_progresso(largura: int, duracao: float) -> VideoClip:
 # 3.1 CACHE E RENDERIZAÇÃO DE PALAVRAS (etapas 5, 6 e 9)
 # ---------------------------------------------------------------------------
 # Cada combinação única de (texto da palavra, estilo) é renderizada via
-# ImageMagick/TextClip APENAS UMA VEZ por execução do bot e fica guardada
+# Pillow APENAS UMA VEZ por execução do bot e fica guardada
 # aqui. Como palavras curtas ("que", "de", "não"...) se repetem muito em
-# português, isso reduz bastante o número de chamadas ao ImageMagick — que é
-# o gargalo mais caro de todo o sistema de legendas.
+# português, isso reduz bastante o número de renderizações de texto.
 _CACHE_PALAVRAS_RENDERIZADAS: Dict[Tuple[str, str], Tuple[np.ndarray, np.ndarray]] = {}
 _estatisticas_cache = {"acertos": 0, "faltas": 0}
 
@@ -965,14 +964,41 @@ def _resetar_cache_legendas() -> None:
     _estatisticas_cache["faltas"] = 0
 
 
-def _obter_frame_e_alpha(clip: TextClip) -> Tuple[np.ndarray, np.ndarray]:
-    """Extrai o frame RGB e o canal alpha (transparência) de um TextClip."""
-    frame = clip.get_frame(0)
-    if clip.mask is not None:
-        alpha = clip.mask.get_frame(0).astype(np.float32)
-    else:
-        alpha = np.ones(frame.shape[:2], dtype=np.float32)
-    return frame, alpha
+_CAMINHOS_FONTE: Tuple[str, ...] = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+    "C:/Windows/Fonts/arial.ttf",
+    "DejaVuSans-Bold.ttf",
+)
+
+
+def _carregar_fonte(tamanho: int) -> ImageFont.ImageFont:
+    """Carrega a fonte das legendas (DejaVu Bold; arial no Windows; padrão do Pillow como último recurso)."""
+    for caminho in _CAMINHOS_FONTE:
+        try:
+            return ImageFont.truetype(caminho, tamanho)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=tamanho)
+
+
+def _renderizar_texto_pillow(
+    texto: str, cor: str, stroke_cor: Optional[str] = None, stroke_largura: int = 0
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Desenha `texto` com Pillow e devolve (rgb uint8 HxWx3, alpha float32 HxW em 0..1)."""
+    fonte = _carregar_fonte(LEGEND_FONT_SIZE)
+    margem = stroke_largura + 2
+    ascent, descent = fonte.getmetrics()
+    largura = int(math.ceil(fonte.getlength(texto))) + 2 * margem
+    altura = ascent + descent + 2 * margem
+    base_rgb = ImageColor.getrgb(cor)
+    imagem = Image.new("RGBA", (largura, altura), (*base_rgb, 0))
+    ImageDraw.Draw(imagem).text(
+        (margem, margem), texto, font=fonte, fill=cor,
+        stroke_width=stroke_largura, stroke_fill=stroke_cor,
+    )
+    dados = np.asarray(imagem)
+    return dados[..., :3].copy(), dados[..., 3].astype(np.float32) / 255.0
 
 
 def _colar_tile(
@@ -1019,44 +1045,24 @@ def _obter_tile_palavra(texto: str, estilo: str) -> Tuple[np.ndarray, np.ndarray
 
     try:
         if estilo == "ativa":
-            clip_texto = TextClip(
-                texto, fontsize=LEGEND_FONT_SIZE, font=LEGEND_FONT, color=ACTIVE_COLOR,
-                stroke_color=STROKE_COLOR, stroke_width=STROKE_WIDTH, method="label",
+            texto_rgb, texto_alpha = _renderizar_texto_pillow(
+                texto, ACTIVE_COLOR, STROKE_COLOR, max(1, STROKE_WIDTH - 1)
             )
-            clip_sombra = None
-            try:
-                clip_sombra = TextClip(
-                    texto, fontsize=LEGEND_FONT_SIZE, font=LEGEND_FONT, color="black", method="label",
-                ).set_opacity(LEGEND_SHADOW_OPACITY)
+            sombra_rgb, sombra_alpha = _renderizar_texto_pillow(texto, "black")
+            sombra_alpha = sombra_alpha * LEGEND_SHADOW_OPACITY
 
-                largura = max(clip_texto.w, clip_sombra.w + LEGEND_SHADOW_OFFSET[0])
-                altura = max(clip_texto.h, clip_sombra.h + LEGEND_SHADOW_OFFSET[1])
-                canvas_rgb = np.zeros((altura, largura, 3), dtype=np.uint8)
-                canvas_alpha = np.zeros((altura, largura), dtype=np.float32)
-
-                sombra_rgb, sombra_alpha = _obter_frame_e_alpha(clip_sombra)
-                _colar_tile(canvas_rgb, canvas_alpha, sombra_rgb, sombra_alpha, *LEGEND_SHADOW_OFFSET)
-
-                texto_rgb, texto_alpha = _obter_frame_e_alpha(clip_texto)
-                _colar_tile(canvas_rgb, canvas_alpha, texto_rgb, texto_alpha, 0, 0)
-                resultado = (canvas_rgb, canvas_alpha)
-            finally:
-                clip_texto.close()
-                if clip_sombra is not None:
-                    clip_sombra.close()
+            largura = max(texto_alpha.shape[1], sombra_alpha.shape[1] + LEGEND_SHADOW_OFFSET[0])
+            altura = max(texto_alpha.shape[0], sombra_alpha.shape[0] + LEGEND_SHADOW_OFFSET[1])
+            canvas_rgb = np.zeros((altura, largura, 3), dtype=np.uint8)
+            canvas_alpha = np.zeros((altura, largura), dtype=np.float32)
+            _colar_tile(canvas_rgb, canvas_alpha, sombra_rgb, sombra_alpha, *LEGEND_SHADOW_OFFSET)
+            _colar_tile(canvas_rgb, canvas_alpha, texto_rgb, texto_alpha, 0, 0)
+            resultado = (canvas_rgb, canvas_alpha)
         else:
-            clip_texto = TextClip(
-                texto, fontsize=LEGEND_FONT_SIZE, font=LEGEND_FONT, color=NORMAL_COLOR, method="label",
-            )
-            try:
-                resultado = tuple(a.copy() for a in _obter_frame_e_alpha(clip_texto))
-            finally:
-                clip_texto.close()
+            resultado = _renderizar_texto_pillow(texto, NORMAL_COLOR)
     except Exception as err:
         raise RuntimeError(
-            f"❌ ImageMagick: falha ao renderizar o texto da legenda ('{texto}'). "
-            f"Verifique se o ImageMagick está instalado e se a policy.xml permite "
-            f"renderização de texto (\"@*\" com rights=\"read | write\"). Erro original: {err}"
+            f"❌ Falha ao renderizar o texto da legenda ('{texto}') com Pillow. Erro original: {err}"
         ) from err
 
     _CACHE_PALAVRAS_RENDERIZADAS[chave] = resultado
@@ -1065,7 +1071,7 @@ def _obter_tile_palavra(texto: str, estilo: str) -> Tuple[np.ndarray, np.ndarray
 
 def _escalar_tile(tile_rgb: np.ndarray, tile_alpha: np.ndarray, fator: float) -> Tuple[np.ndarray, np.ndarray]:
     """Redimensiona um tile já renderizado — usado só no "pop" da palavra
-    ativa, evitando ter que re-renderizar texto via ImageMagick a cada
+    ativa, evitando ter que re-renderizar texto a cada
     quadro da animação (o cache guarda somente a versão em 100%)."""
     if abs(fator - 1.0) < 1e-3:
         return tile_rgb, tile_alpha
@@ -1828,6 +1834,8 @@ def validar_video_final(caminho_video: str) -> bool:
             print("❌ Falha na validação: o vídeo não possui faixa de áudio (clip.audio is None)")
         elif clip.duration is None or clip.duration <= 0:
             print(f"❌ Falha na validação: duração inválida {clip.duration} (esperado > 0)")
+        elif clip.duration > SHORT_DURACAO_MAXIMA:
+            print(f"❌ Falha na validação: duração {clip.duration:.1f}s excede o máximo de Short ({SHORT_DURACAO_MAXIMA:.0f}s)")
         else:
             valido = True
     except Exception as err:
