@@ -234,7 +234,7 @@ class MediaManager:
 
     # --- B-roll contextual por trecho (Fase 2) ------------------------------
     def escolher_video_contextual(
-        self, texto: str, duracao_alvo: float, excluir: Optional[set] = None
+        self, texto: str, duracao_alvo: float, excluir: Optional[set] = None, contexto: str = ""
     ) -> Optional[str]:
         """Como `escolher_video()`, mas pede candidatos relevantes para um
         TRECHO específico (Fase 2 — B-roll contextual), não para o
@@ -252,7 +252,7 @@ class MediaManager:
         nesse conjunto são despriorizados, nunca descartados — melhor
         reutilizar um vídeo bom do que usar um irrelevante."""
         excluir = excluir or set()
-        candidato = self._tentar_contextual(self.provider, texto, duracao_alvo, excluir)
+        candidato = self._tentar_contextual(self.provider, texto, duracao_alvo, excluir, contexto)
         if candidato is not None:
             return candidato
 
@@ -261,7 +261,7 @@ class MediaManager:
                 f"⚠️ Provedor de mídia primário ({type(self.provider).__name__}) sem candidato "
                 f"contextual para este trecho; tentando {type(self.provider_fallback).__name__}."
             )
-            candidato = self._tentar_contextual(self.provider_fallback, texto, duracao_alvo, excluir)
+            candidato = self._tentar_contextual(self.provider_fallback, texto, duracao_alvo, excluir, contexto)
             if candidato is not None:
                 return candidato
 
@@ -270,10 +270,10 @@ class MediaManager:
         return None
 
     def _tentar_contextual(
-        self, provider: MediaProvider, texto: str, duracao_alvo: float, excluir: set
+        self, provider: MediaProvider, texto: str, duracao_alvo: float, excluir: set, contexto: str = ""
     ) -> Optional[str]:
         try:
-            candidatos = list(provider.listar_videos_contextual(texto, duracao_alvo, excluir))
+            candidatos = list(provider.listar_videos_contextual(texto, duracao_alvo, excluir, contexto=contexto))
         except Exception as err:
             print(f"⚠️ {type(provider).__name__} falhou ao buscar B-roll contextual ({err}).")
             return None

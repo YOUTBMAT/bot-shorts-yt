@@ -371,7 +371,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
 
     # --- B-roll contextual por trecho (Fase 2) ------------------------------
     def listar_videos_contextual(
-        self, texto: str, duracao_alvo: float, ids_evitar: Optional[set] = None
+        self, texto: str, duracao_alvo: float, ids_evitar: Optional[set] = None, contexto: str = ""
     ) -> List[MediaItem]:
         """Sobrescreve o hook default: gera uma cascata de queries a partir
         do texto REALMENTE narrado neste trecho (via `_gerar_queries_visuais`,
@@ -380,7 +380,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         `_pontuar_candidato_broll` (melhor primeiro)."""
         if not texto:
             return []
-        queries = self._gerar_queries_visuais(texto)[:BROLL_MAX_QUERIES_POR_TRECHO]
+        queries = self._gerar_queries_visuais(texto, contexto=contexto)[:BROLL_MAX_QUERIES_POR_TRECHO]
         print("🎯 Queries semânticas:")
         for indice, query in enumerate(queries, start=1):
             print(f"   {indice}. {query}")
