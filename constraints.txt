@@ -38,7 +38,7 @@ huggingface_hub==2.6.0
 idna==3.21
 ImageIO==2.38.2
 imageio-ffmpeg==0.8.2
-moviepy==1.0.3
+moviepy==2.2.1
 multidict==7.2.1
 numpy==2.5.5
 oauthlib==4.0.1
