@@ -29,6 +29,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: |
+            requirements.txt
+            constraints.txt
 
       - name: 3. Instalar FFmpeg
         run: |
@@ -58,7 +62,7 @@ jobs:
           # o cache automaticamente — nesse caso, o cache antigo fica orfao
           # (sem problema: o download simplesmente ignora o cache e baixa o
           # modelo novo por fora dele).
-          key: ${{ runner.os }}-python-3.14-whisper-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-python-3.14-whisper-${{ hashFiles('requirements.txt', 'constraints.txt') }}
 
       - name: 6. Instalar bibliotecas Python
         run: |
@@ -95,6 +99,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
+          cache: 'pip'
+          cache-dependency-path: |
+            requirements.txt
+            constraints.txt
 
       - name: 3. Instalar FFmpeg
         run: |
@@ -124,7 +132,7 @@ jobs:
           # o cache automaticamente — nesse caso, o cache antigo fica orfao
           # (sem problema: o download simplesmente ignora o cache e baixa o
           # modelo novo por fora dele).
-          key: ${{ runner.os }}-python-3.14-whisper-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-python-3.14-whisper-${{ hashFiles('requirements.txt', 'constraints.txt') }}
 
       - name: 6. Instalar bibliotecas Python
         run: |
@@ -138,9 +146,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cache/pexels
-          key: ${{ runner.os }}-python-3.14-pexels-${{ hashFiles('requirements.txt') }}-${{ github.run_id }}
+          key: ${{ runner.os }}-python-3.14-pexels-${{ hashFiles('requirements.txt', 'constraints.txt') }}-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-python-3.14-pexels-${{ hashFiles('requirements.txt') }}-
+            ${{ runner.os }}-python-3.14-pexels-${{ hashFiles('requirements.txt', 'constraints.txt') }}-
 
       - name: 9. Executar o Bot Automatico
         timeout-minutes: 30
