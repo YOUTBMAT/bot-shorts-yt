@@ -82,3 +82,14 @@ Mensagens reais do código (o `bot_main` envolve com o nome da etapa: `❌ <etap
 | `❌ Falha na validação: duração ... excede o máximo de Short` | Roteiro longo demais. |
 | `❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.` | Veja a linha `❌ Falha na validação` acima dela. |
 | `❌ TTS: falha ao gerar a narração com Edge TTS.` | Rede ou voz inválida em `TTS_VOICE`. |
+
+## Limites do QA audiovisual
+Opcionais. Vazio ou inválido usa o padrão e registra aviso no log. Lidos a cada verificação.
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `QA_DURACAO_MIN` / `QA_DURACAO_MAX` | 15 / 60 | Faixa de duração-alvo; fora dela é aviso (erro de 1 a 180 s continua fixo) |
+| `QA_FPS_MIN` / `QA_FPS_MAX` | 24 / 60 | FPS aceito; fora dela é erro |
+| `QA_PRETO_MAX_S` | 1 | Maior trecho preto contínuo (s) antes de erro |
+| `QA_PRETO_MAX_FRACAO` | 0.10 | Fração máxima do vídeo em preto (0 a 1) |
+| `QA_SILENCIO_MAX_S` | 2 | Maior silêncio contínuo (s) antes de erro |

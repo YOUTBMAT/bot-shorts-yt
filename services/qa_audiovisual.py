@@ -3,20 +3,49 @@
 Resultado: (erros, avisos). Erros bloqueiam o upload; avisos só vão para o log.
 """
 import json
+import logging
+import math
 import os
 import re
 import subprocess
 from typing import Dict, List, Optional, Sequence, Tuple
 
-DURACAO_ALVO: Tuple[float, float] = (15.0, 60.0)  # fora disso: aviso
-DURACAO_LIMITE: Tuple[float, float] = (1.0, 180.0)  # fora disso: erro
-FPS_FAIXA: Tuple[float, float] = (24.0, 60.0)
-PRETO_MAX_CONTINUO: float = 1.0
-PRETO_MAX_FRACAO: float = 0.10
-SILENCIO_MAX_CONTINUO: float = 2.0
+LOG = logging.getLogger(__name__)
+
+# Padrões; os limites configuráveis são lidos do ambiente em tempo de chamada.
+DURACAO_ALVO_PADRAO: Tuple[float, float] = (15.0, 60.0)  # QA_DURACAO_MIN/MAX; fora disso: aviso
+DURACAO_LIMITE: Tuple[float, float] = (1.0, 180.0)  # fora disso: erro (fixo)
+FPS_FAIXA_PADRAO: Tuple[float, float] = (24.0, 60.0)  # QA_FPS_MIN/MAX
+PRETO_MAX_CONTINUO_PADRAO: float = 1.0  # QA_PRETO_MAX_S
+PRETO_MAX_FRACAO_PADRAO: float = 0.10  # QA_PRETO_MAX_FRACAO
+SILENCIO_MAX_CONTINUO_PADRAO: float = 2.0  # QA_SILENCIO_MAX_S
 CLIPPING_DB: float = -0.1
 # Margens padrão (frações da tela); o video_service passa as suas.
 MARGENS_PADRAO: Dict[str, float] = {"topo": 0.12, "base": 0.20, "lado": 0.08}
+
+
+def _float_env(nome: str, padrao: float, maximo: Optional[float] = None) -> float:
+    """Lê `nome` do ambiente agora. Vazio usa o padrão; inválido usa o padrão com aviso."""
+    bruto = os.environ.get(nome, "").strip()
+    if not bruto:
+        return padrao
+    try:
+        valor = float(bruto)
+    except ValueError:
+        valor = math.nan
+    if not math.isfinite(valor) or valor < 0 or (maximo is not None and valor > maximo):
+        LOG.warning("%s=%r inválido; usando padrão %s", nome, bruto, padrao)
+        return padrao
+    return valor
+
+
+def _faixa_env(nome_min: str, nome_max: str, padrao: Tuple[float, float]) -> Tuple[float, float]:
+    minimo = _float_env(nome_min, padrao[0])
+    maximo = _float_env(nome_max, padrao[1])
+    if minimo > maximo:
+        LOG.warning("%s > %s; usando padrão %s-%s", nome_min, nome_max, padrao[0], padrao[1])
+        return padrao
+    return minimo, maximo
 
 
 def _rodar(cmd: List[str]) -> subprocess.CompletedProcess:
@@ -61,7 +90,10 @@ def verificar_sincronia(
     return erros
 
 
-def checar_duracao(duracao: float, alvo=DURACAO_ALVO, limite=DURACAO_LIMITE) -> Tuple[List[str], List[str]]:
+def checar_duracao(
+    duracao: float, alvo: Optional[Tuple[float, float]] = None, limite: Tuple[float, float] = DURACAO_LIMITE
+) -> Tuple[List[str], List[str]]:
+    alvo = alvo or _faixa_env("QA_DURACAO_MIN", "QA_DURACAO_MAX", DURACAO_ALVO_PADRAO)
     if duracao < limite[0] or duracao > limite[1]:
         return [f"duração {duracao:.1f}s fora de {limite[0]:.0f}-{limite[1]:.0f}s"], []
     if duracao < alvo[0] or duracao > alvo[1]:
@@ -127,8 +159,9 @@ def _checar_streams(info: dict) -> Tuple[List[str], List[str], float]:
         erros.append(f"codec de áudio {audio and audio.get('codec_name')} (esperado aac)")
     if video is not None:
         fps = _parse_fps(video.get("avg_frame_rate", "0/1"))
-        if not FPS_FAIXA[0] <= fps <= FPS_FAIXA[1]:
-            erros.append(f"FPS {fps:.2f} fora de {FPS_FAIXA[0]:.0f}-{FPS_FAIXA[1]:.0f}")
+        faixa_fps = _faixa_env("QA_FPS_MIN", "QA_FPS_MAX", FPS_FAIXA_PADRAO)
+        if not faixa_fps[0] <= fps <= faixa_fps[1]:
+            erros.append(f"FPS {fps:.2f} fora de {faixa_fps[0]:.0f}-{faixa_fps[1]:.0f}")
     duracao = float(info["format"].get("duration", 0) or 0)
     e, a = checar_duracao(duracao)
     return erros + e, avisos + a, duracao
@@ -142,11 +175,14 @@ def _checar_conteudo(caminho: str, duracao: float) -> Tuple[List[str], List[str]
     if r.returncode != 0 or linhas:
         erros.append(f"falha de decodificação: {' | '.join(linhas)[:200]}")
     pretos = parse_intervalos(_filtrar(caminho, "-vf", "blackdetect=d=0.1:pix_th=0.10"), "black_start", "black_duration", duracao)
-    if pretos and (max(pretos) > PRETO_MAX_CONTINUO or sum(pretos) > PRETO_MAX_FRACAO * duracao):
+    limite_preto = _float_env("QA_PRETO_MAX_S", PRETO_MAX_CONTINUO_PADRAO)
+    limite_fracao = _float_env("QA_PRETO_MAX_FRACAO", PRETO_MAX_FRACAO_PADRAO, maximo=1.0)
+    if pretos and (max(pretos) > limite_preto or sum(pretos) > limite_fracao * duracao):
         erros.append(f"frames pretos: {sum(pretos):.1f}s (maior trecho {max(pretos):.1f}s)")
     saida_audio = _filtrar(caminho, "-af", "silencedetect=noise=-50dB:d=0.5,volumedetect")
     silencios = parse_intervalos(saida_audio, "silence_start", "silence_duration", duracao)
-    if silencios and max(silencios) > SILENCIO_MAX_CONTINUO:
+    limite_silencio = _float_env("QA_SILENCIO_MAX_S", SILENCIO_MAX_CONTINUO_PADRAO)
+    if silencios and max(silencios) > limite_silencio:
         erros.append(f"áudio silencioso por {max(silencios):.1f}s contínuos")
     m = re.search(r"max_volume:\s*(-?[\d.]+) dB", saida_audio)
     if m and float(m.group(1)) >= CLIPPING_DB:
