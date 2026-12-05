@@ -1,0 +1,25 @@
+{
+  "versao": 1,
+  "execucoes": [
+    {
+      "data": "2026-12-05T15:56:17+00:00",
+      "resultado": "falha",
+      "dry_run": true,
+      "etapa_falha": "✅ Validação",
+      "categoria": "validacao",
+      "duracao_total_s": 200.15,
+      "duracoes_s": {
+        "🧠 Gemini": 45.97,
+        "🎙 Narração (TTS)": 11.81,
+        "🎬 Render": 134.79,
+        "✅ Validação": 0.0
+      },
+      "etapas_ok": [
+        "🧠 Gemini",
+        "🎙 Narração (TTS)",
+        "🎬 Render"
+      ],
+      "fallback_midia": false
+    }
+  ]
+}

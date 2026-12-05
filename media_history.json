@@ -1,12 +1,32 @@
-[
-  "cache/pexels/27034708.mp4",
-  "cache/pexels/10305571.mp4",
-  "cache/pexels/32824747.mp4",
-  "cache/pexels/13698734.mp4",
-  "cache/pexels/29282683.mp4",
-  "cache/pexels/6036537.mp4",
-  "cache/pexels/1502419.mp4",
-  "cache/pexels/25823197.mp4",
-  "cache/pexels/5818973.mp4",
-  "cache/pexels/14369240.mp4"
-]
+{
+  "versao": 1,
+  "itens": [
+    "cache/pexels/6036537.mp4",
+    "cache/pexels/1502419.mp4",
+    "cache/pexels/25823197.mp4",
+    "cache/pexels/5818973.mp4",
+    "cache/pexels/14369240.mp4",
+    "cache/pexels/4702442.mp4",
+    "cache/pexels/1312397.mp4",
+    "cache/pexels/35831745.mp4",
+    "cache/pexels/4702442.mp4",
+    "cache/pexels/29881943.mp4"
+  ],
+  "fallbacks": [
+    {
+      "trecho": "ameaçado, o sapo peludo contrae os músculos das patas e fratura intencionalmente as pontas dos seus dedos. Os ossos queb",
+      "motivo": "sem candidato relevante; fundo neutro",
+      "em": 1796486053.8958974
+    },
+    {
+      "trecho": "rasgam a própria pele e saem para fora, criando garras afiadas idênticas as do overine. Depois do perigo passar,",
+      "motivo": "sem candidato relevante; fundo neutro",
+      "em": 1796486055.9764013
+    },
+    {
+      "trecho": "o tecido se regenera. A natureza é genuinamente assustadora.",
+      "motivo": "sem candidato relevante; fundo neutro",
+      "em": 1796486056.6205816
+    }
+  ]
+}
