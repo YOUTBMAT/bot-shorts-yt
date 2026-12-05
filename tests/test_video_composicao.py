@@ -344,3 +344,26 @@ class TestMontarFundoMultiploPoolLazy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFundoComBarrasPretas(unittest.TestCase):
+    def _clip(self, frame):
+        clip = mock.MagicMock()
+        clip.duration = 4.0
+        clip.get_frame.return_value = frame
+        return clip
+
+    def test_letterbox_e_descartado(self):
+        import numpy as np
+        from services.video import composicao
+        from models.media import FundoInvalidoError
+        frame = np.full((100, 100, 3), 200, dtype=np.uint8)
+        frame[:, :50] = 0  # metade da largura preta
+        with self.assertRaises(FundoInvalidoError):
+            composicao._verificar_fundo_saudavel(self._clip(frame), "x.mp4")
+
+    def test_fundo_normal_passa(self):
+        import numpy as np
+        from services.video import composicao
+        frame = np.full((100, 100, 3), 200, dtype=np.uint8)
+        composicao._verificar_fundo_saudavel(self._clip(frame), "x.mp4")
