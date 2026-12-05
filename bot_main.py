@@ -7,13 +7,14 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from types import ModuleType
 from typing import Any, Dict, List, Optional
 
 from services.media_service import _criar_media_manager
 from services.metricas import METRICAS_PATH, registrar_execucao
 from services.editorial import registrar_historico
-from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini
+from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini, ultimas_tentativas
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
 from services.youtube_service import fazer_upload_youtube
@@ -99,6 +100,10 @@ def _tabela_markdown(resumo: Dict[str, Any]) -> str:
             f"| {e['etapa']} | {e['resultado']} | {e.get('categoria', '-')} | "
             f"{e.get('tentativas', '-')} | {e['duracao_s']} |"
         )
+    contagem = Counter(t["motivo"] for t in resumo.get("tentativas_roteiro", []))
+    if contagem:
+        linhas += ["", "| Motivo (roteiro) | Tentativas |", "|---|---|"]
+        linhas += [f"| {m} | {n} |" for m, n in sorted(contagem.items())]
     return "\n".join(linhas) + "\n"
 
 
@@ -110,6 +115,7 @@ def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float, fallback
         "duracao_total_s": round(duracao_total, 2),
         "fallback_midia": fallback_midia,
         "etapas": list(_diagnostico),
+        "tentativas_roteiro": ultimas_tentativas(),
     }
     try:
         with open(RUN_SUMMARY_PATH, "w", encoding="utf-8") as arquivo:

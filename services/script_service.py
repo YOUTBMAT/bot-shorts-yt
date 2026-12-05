@@ -127,6 +127,33 @@ def _validar_roteiro(dados: dict) -> Tuple[str, str]:
     return titulo, roteiro
 
 
+_tentativas: list = []
+
+# (categoria, trechos da mensagem de ValueError); a primeira que casar vence.
+_MOTIVOS_MSG = (
+    ("fonte_ausente", ("sem fonte", "duvidosa")),
+    ("similar_historico", ("similaridade", "idêntico")),
+    ("duracao", ("duração", "tamanho esperado", "frase(s)")),
+    ("titulo", ("título sem",)),
+)
+
+
+def ultimas_tentativas() -> list:
+    """Tentativas da última geração: [{modelo, tentativa, motivo}]; motivo 'ok' = aceita."""
+    return [dict(t) for t in _tentativas]
+
+
+def _motivo_curto(err: Exception) -> str:
+    """Categoria curta e sem segredos (nunca devolve o texto do erro)."""
+    if isinstance(err, errors.APIError) or not isinstance(err, ValueError):
+        return "api_transitorio"
+    msg = str(err).lower()
+    for categoria, trechos in _MOTIVOS_MSG:
+        if any(t in msg for t in trechos):
+            return categoria
+    return "formato"
+
+
 class RoteiroPermanenteError(RuntimeError):
     """Erro de configuração/credencial: repetir ou trocar de modelo não resolve."""
 
@@ -242,17 +269,20 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
     prompt = _montar_prompt_roteiro()
     historico = editorial.carregar_historico(HISTORICO_PATH)
 
+    _tentativas.clear()
     ultimo_erro: Optional[Exception] = None
     for modelo in _modelos():
         for tentativa in range(1, MAX_RETRIES + 1):
             try:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
                 titulo, roteiro, alegacoes = _gerar_com_modelo(client, modelo, prompt, historico)
+                _tentativas.append({"modelo": modelo, "tentativa": tentativa, "motivo": "ok"})
                 print(f"Sucesso utilizando '{modelo}'!")
                 _gravar_meta(titulo, roteiro, alegacoes)
                 return titulo, roteiro
             except Exception as err:
                 ultimo_erro = err
+                _tentativas.append({"modelo": modelo, "tentativa": tentativa, "motivo": _motivo_curto(err)})
                 print(f"Falha com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES}): {err}")
                 tipo = _classificar_erro(err)
                 if tipo == "permanente":
