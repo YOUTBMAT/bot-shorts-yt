@@ -184,6 +184,7 @@ jobs:
           name: run-summary
           path: |
             run_summary.json
+            qa/
             ${{ inputs.dry_run && 'video_final.mp4' || '' }}
           if-no-files-found: ignore
           retention-days: 14
