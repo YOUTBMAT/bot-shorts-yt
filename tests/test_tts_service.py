@@ -56,7 +56,8 @@ class TtsTest(unittest.TestCase):
 
     def test_falha_persistente(self):
         f = FakeComm(falhas=99)
-        self.assertFalse(self._run(f))
+        with mock.patch.dict(os.environ, {"TTS_VOICES_FALLBACK": ""}):
+            self.assertFalse(self._run(f))
         self.assertEqual(f.chamadas, tts.TTS_TENTATIVAS)
 
     def test_arquivo_vazio_ou_inexistente(self):
