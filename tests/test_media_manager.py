@@ -279,7 +279,7 @@ class FakeMediaProviderContextual(media_service.MediaProvider):
     def listar_videos(self, contexto=None):
         return list(self.itens_padrao)
 
-    def listar_videos_contextual(self, texto, duracao_alvo, ids_evitar=None):
+    def listar_videos_contextual(self, texto, duracao_alvo, ids_evitar=None, contexto=""):
         self.chamadas.append((texto, duracao_alvo, ids_evitar))
         if self.falha:
             raise self.falha

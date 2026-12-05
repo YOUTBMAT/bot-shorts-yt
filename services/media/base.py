@@ -43,7 +43,7 @@ class MediaProvider(ABC):
         return None
 
     def listar_videos_contextual(
-        self, texto: str, duracao_alvo: float, ids_evitar: Optional[set] = None
+        self, texto: str, duracao_alvo: float, ids_evitar: Optional[set] = None, contexto: str = ""
     ) -> List[MediaItem]:
         """Hook opcional (Fase 2 — B-roll contextual por trecho): providers
         capazes de gerar candidatos relevantes para um TRECHO específico da

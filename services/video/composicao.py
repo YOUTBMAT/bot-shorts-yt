@@ -252,6 +252,7 @@ def _montar_fundo_multiplo(
                 texto=texto_trecho,
                 duracao_alvo=duracao_segmento,
                 excluir=set(caminhos_usados),
+                contexto=roteiro_completo,
             )
             if candidato_contextual:
                 fila_candidatos.append(candidato_contextual)
