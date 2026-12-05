@@ -20,6 +20,25 @@
         "🎬 Render"
       ],
       "fallback_midia": false
+    },
+    {
+      "data": "2026-12-05T16:04:59+00:00",
+      "resultado": "dry-run",
+      "dry_run": true,
+      "etapa_falha": null,
+      "categoria": null,
+      "duracao_total_s": 139.35,
+      "duracoes_s": {
+        "🧠 Gemini": 14.97,
+        "🎙 Narração (TTS)": 10.01,
+        "🎬 Render": 105.47
+      },
+      "etapas_ok": [
+        "🧠 Gemini",
+        "🎙 Narração (TTS)",
+        "🎬 Render"
+      ],
+      "fallback_midia": true
     }
   ]
 }
