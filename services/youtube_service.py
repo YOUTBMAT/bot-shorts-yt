@@ -19,6 +19,8 @@ YOUTUBE_DESCRICAO_TEMPLATE: str = (
     "💡 Gostou dessa curiosidade? Inscreva-se no canal para acompanhar mais vídeos diários!\n\n"
     "#shorts #curiosidades #fatos #ciencia #conhecimento"
 )
+YOUTUBE_DESCRICAO_MAX: int = 5000
+PEXELS_CREDITO_LINK: str = "Vídeos fornecidos por Pexels: https://www.pexels.com"
 ESTADO_PUBLICACAO_PATH = "estado_publicacao.json"
 
 
@@ -87,6 +89,36 @@ def _registrar_status(
     _salvar_estado_publicacao(estado)
 
 
+def _autores_pexels(midias: Optional[list]) -> list[str]:
+    autores: list[str] = []
+    for midia in midias or []:
+        if not isinstance(midia, dict) or midia.get("fonte") != "Pexels":
+            continue
+        autor = midia.get("autor")
+        if isinstance(autor, str) and autor.strip() and autor not in autores:
+            autores.append(autor)
+    return autores
+
+
+def montar_creditos_pexels(midias: Optional[list], limite: int) -> str:
+    """Bloco de créditos Pexels (um autor por linha, sem repetir). Vazio sem mídia Pexels.
+    Corta autores do fim se o bloco passar de `limite` caracteres; o link fica sempre."""
+    if not any(isinstance(m, dict) and m.get("fonte") == "Pexels" for m in midias or []):
+        return ""
+    linhas = [f"Vídeos: {autor} (Pexels)" for autor in _autores_pexels(midias)]
+    while linhas and len("\n".join([*linhas, PEXELS_CREDITO_LINK])) > limite:
+        linhas.pop()
+    if len(PEXELS_CREDITO_LINK) > limite:
+        return ""
+    return "\n".join([*linhas, PEXELS_CREDITO_LINK])
+
+
+def montar_descricao(roteiro: str, midias: Optional[list]) -> str:
+    base = YOUTUBE_DESCRICAO_TEMPLATE.format(roteiro=roteiro)
+    creditos = montar_creditos_pexels(midias, YOUTUBE_DESCRICAO_MAX - len(base) - len("\n\n"))
+    return f"{base}\n\n{creditos}" if creditos else base
+
+
 def fazer_upload_youtube(
     caminho_video: str, titulo: str, roteiro: str, midias: Optional[list] = None
 ) -> str:
@@ -133,7 +165,7 @@ def fazer_upload_youtube(
     try:
         credentials = Credentials.from_authorized_user_info(info_token)
         youtube = build("youtube", "v3", credentials=credentials)
-        descricao = YOUTUBE_DESCRICAO_TEMPLATE.format(roteiro=roteiro)
+        descricao = montar_descricao(roteiro, midias)
         body = {
             "snippet": {
                 "title": titulo,
