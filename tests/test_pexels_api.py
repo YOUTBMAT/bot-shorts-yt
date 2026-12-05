@@ -191,7 +191,7 @@ class TestPexelsBusca(unittest.TestCase):
 
     def _mock_http_error(self, codigo: int, corpo: bytes = b'{"error":"x"}'):
         erro = urllib.error.HTTPError(
-            url="https://api.pexels.com/videos/search",
+            url="https://api.pexels.com/v1/videos/search",
             code=codigo,
             msg="erro",
             hdrs=None,
@@ -331,7 +331,7 @@ class TestPexelsUserAgentECloudflare(unittest.TestCase):
 
         class _ErroFake(urllib.error.HTTPError):
             def __init__(self):
-                super().__init__("https://api.pexels.com/videos/search", 403, "Forbidden", {}, io.BytesIO(corpo))
+                super().__init__("https://api.pexels.com/v1/videos/search", 403, "Forbidden", {}, io.BytesIO(corpo))
 
             def read(self):
                 return corpo
@@ -350,7 +350,7 @@ class TestPexelsUserAgentECloudflare(unittest.TestCase):
 
         class _ErroFake(urllib.error.HTTPError):
             def __init__(self):
-                super().__init__("https://api.pexels.com/videos/search", 403, "Forbidden", {}, io.BytesIO(corpo))
+                super().__init__("https://api.pexels.com/v1/videos/search", 403, "Forbidden", {}, io.BytesIO(corpo))
 
             def read(self):
                 return corpo
@@ -640,7 +640,7 @@ class TestDiagnosticoFase2_1_1(unittest.TestCase):
     # --- Cenário 6: HTTP 403 / Cloudflare 1010 ------------------------------
     def test_cenario6_http_403_1010_diagnostico_especifico_continua(self):
         erro = urllib.error.HTTPError(
-            url="https://api.pexels.com/videos/search",
+            url="https://api.pexels.com/v1/videos/search",
             code=403,
             msg="erro",
             hdrs=None,
@@ -658,7 +658,7 @@ class TestDiagnosticoFase2_1_1(unittest.TestCase):
     # --- Cenário 7: HTTP 429 -------------------------------------------------
     def test_cenario7_http_429_diagnostico_especifico_continua(self):
         erro = urllib.error.HTTPError(
-            url="https://api.pexels.com/videos/search",
+            url="https://api.pexels.com/v1/videos/search",
             code=429,
             msg="erro",
             hdrs=None,
@@ -711,7 +711,7 @@ class TestDiagnosticoFase2_1_1(unittest.TestCase):
     # --- Sanidade: a API key nunca aparece no log da cascata ----------------
     def test_chave_nunca_aparece_no_log_da_cascata(self):
         erro = urllib.error.HTTPError(
-            url="https://api.pexels.com/videos/search",
+            url="https://api.pexels.com/v1/videos/search",
             code=403,
             msg="erro",
             hdrs=None,

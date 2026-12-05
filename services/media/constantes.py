@@ -57,7 +57,8 @@ MEDIA_MAX_TENTATIVAS: int = 3  # quantos arquivos diferentes tentar antes de des
 # --- Provedor remoto: Pexels (opcional — só ativa se PEXELS_API_KEY existir) ---
 # A chave NUNCA fica no código: só é lida da variável de ambiente abaixo.
 PEXELS_API_KEY_ENV_VAR: str = "PEXELS_API_KEY"
-PEXELS_API_URL: str = "https://api.pexels.com/videos/search"
+# Rota nova; /videos/ será descontinuada (docs da API Pexels, 2026-12).
+PEXELS_API_URL: str = "https://api.pexels.com/v1/videos/search"
 PEXELS_MAX_RESULTS: int = 15  # quantos resultados pedir na busca (antes de filtrar/baixar)
 PEXELS_MAX_DOWNLOADS: int = 15  # teto global de downloads novos por execução
 PEXELS_MAX_DOWNLOADS_POR_TRECHO: int = 2  # evita consumir a cota em um único trecho contextual

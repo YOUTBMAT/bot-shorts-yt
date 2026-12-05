@@ -51,7 +51,7 @@ Gera `video_final.mp4`, valida e para. Não faz upload nem toca em `estado_publi
 ## Limites e quotas
 - **YouTube Data API**: a documentação atual diz que projetos têm por padrão 100 chamadas de `videos.insert` por dia em bucket próprio (custo 1 por chamada), mais 10.000 unidades/dia para os demais métodos; reinicia à meia-noite do Pacífico. O valor antigo de ~1600 unidades por upload não consta mais nessa página. Confira a cota real no Console (Quotas). Fonte: https://developers.google.com/youtube/v3/determine_quota_cost (consultado em 2026-12-05). O bot publica 1 vídeo/dia, bem abaixo do limite.
 - **Gemini**: limites por projeto (não por chave) e por modelo, em RPM, TPM e RPD; RPD reinicia à meia-noite do Pacífico. Veja os valores do seu projeto no AI Studio. Fonte: https://ai.google.dev/gemini-api/docs/rate-limits (consultado em 2026-12-05).
-- **Pexels**: o valor padrão citado para este projeto é 200 requisições/hora e 20.000/mês. **Não verificado**: a página oficial (https://www.pexels.com/api/documentation/) bloqueou a consulta automática (Cloudflare) em 2026-12-05. Confira antes de depender dele. O código reporta o excesso como HTTP 429.
+- **Pexels**: 200 requisições/hora e 20.000/mês por padrão (conferido em https://www.pexels.com/api/documentation/#guidelines em 2026-12-05). O cabeçalho `X-Ratelimit-Remaining` mostra o saldo do mês. O excesso volta como HTTP 429. Dá para pedir limite maior ao Pexels, mostrando o uso com atribuição.
 
 ## Rotação de credenciais
 - `GEMINI_API_KEY`: crie nova chave no AI Studio, atualize o secret, apague a antiga.

@@ -2,16 +2,16 @@
 
 ## Pexels (B-roll)
 - Licença: **Pexels License**, texto oficial em https://www.pexels.com/license/
-- Resumo conforme a licença publicada (conferir o texto vigente): fotos e vídeos são gratuitos para uso comercial e não comercial, sem obrigação de atribuição (recomendada); é proibido vender o conteúdo sem modificação, redistribuí-lo como está em outro serviço de mídia e usar pessoas ou marcas identificáveis de forma que sugira endosso.
-- NOTA DE VERIFICAÇÃO: o site retornou HTTP 403 ao acesso automatizado em 2026-12-05, então o resumo acima NÃO foi reconferido contra a página atual. O dono deve ler o texto vigente.
+- Resumo da licença (conferido na página oficial em 2026-12-05): fotos e vídeos podem ser usados de graça e modificados. Atribuição não é obrigatória, mas é bem-vinda. Não é permitido: mostrar pessoas identificáveis de forma ofensiva ou negativa; vender cópias sem modificação; sugerir endosso de pessoas ou marcas; redistribuir em outras plataformas de stock ou wallpaper; usar como marca ou nome comercial.
+- Diretrizes da API (https://www.pexels.com/api/documentation/#guidelines, conferidas em 2026-12-05): ao usar a API, mostrar um link para o Pexels e creditar o autor quando possível (ex.: "Vídeo de Fulano no Pexels").
 - Atribuição adotada (boa prática): cada mídia baixada guarda em `cache/pexels/metadata.json` (campo `fonte`): `id`, `url` da página, `autor`, `autor_url`, `licenca` ("Pexels License"). Ao publicar, a lista usada vai em `estado_publicacao.json` (campo `midias` do vídeo), se o chamador passar `midias=` para `fazer_upload_youtube`.
 - Trechos sem B-roll relevante (candidato abaixo do limiar ou só query genérica) usam fundo neutro e ficam registrados em `fallbacks` (metadata do cache e `media_history.json`) com o motivo.
 
 ## Arquivos do repositório
 | Arquivo | Origem | Licença |
 |---|---|---|
-| `musica.mp3` | a confirmar pelo dono | a confirmar pelo dono |
-| `fundo.mp4` | a confirmar pelo dono | a confirmar pelo dono |
+| `musica.mp3` | **não verificada** (a confirmar pelo autor do repositório) | **não verificada** |
+| `fundo.mp4` | **não verificada** (a confirmar pelo autor do repositório) | **não verificada** |
 
 Enquanto a origem não for confirmada, não há garantia de direito de uso comercial/monetização no YouTube.
 
