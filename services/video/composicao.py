@@ -22,7 +22,7 @@ def _verificar_fundo_saudavel(clip: VideoFileClip, caminho: str, fracao_preta_ma
     """Verifica se o vídeo de fundo já chega com uma região de preto sólido
     grande demais.
 
-    Isso NÃO corrige nada — é uma checagem do ARQUIVO DE ENTRADA. Vídeos
+    Isso NÃO corrige nada — é uma checagem do ARQUIVO DE ENTRADA; reprova o candidato. Vídeos
     processados por ferramentas externas de conversão de proporção (que
     costumam adicionar barras pretas em vez de cortar) chegam com preto já
     embutido nos próprios pixels; nosso Ken Burns/crop então recorta e
@@ -47,16 +47,11 @@ def _verificar_fundo_saudavel(clip: VideoFileClip, caminho: str, fracao_preta_ma
 
     fracao_preta = max(piores_fracoes)
     if fracao_preta > fracao_preta_maxima:
-        print(
-            f"⚠️ O vídeo de fundo '{caminho}' já contém uma região preta "
-            f"sólida grande (~{fracao_preta * 100:.0f}% da largura, medida em 3 "
-            f"linhas do frame). Isso normalmente indica que o arquivo já foi "
-            f"processado por outra ferramenta ANTES de chegar aqui (ex: um "
-            f"conversor de proporção que adiciona barras pretas em vez de "
-            f"cortar). Nosso pipeline vai recortar/dar zoom fielmente nesse "
-            f"conteúdo, incluindo a parte preta — não é um bug de composição "
-            f"nosso. Recomendado: abra '{caminho}' direto num player "
-            f"para confirmar antes de publicar."
+        # Barras pretas embutidas (letterbox) viram frames pretos no vídeo final e
+        # reprovam o QA audiovisual: descarta este candidato e tenta o próximo.
+        raise FundoInvalidoError(
+            f"❌ Vídeo de fundo '{caminho}' tem região preta sólida grande "
+            f"(~{fracao_preta * 100:.0f}% da largura); descartado."
         )
 
 
