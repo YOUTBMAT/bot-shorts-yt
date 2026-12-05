@@ -16,7 +16,12 @@ from typing import Dict, List, Optional, Tuple
 from PIL import Image
 from moviepy.editor import VideoFileClip
 
-from models.media import MediaItem
+from models.media import (
+    ArquivoEstadoInvalidoError,
+    MediaItem,
+    escrever_json_atomico,
+    ler_json_versionado,
+)
 
 ASPECT_RATIO: float = 9 / 16
 VIDEO_FUNDO_PATH: str = "fundo.mp4"
@@ -45,6 +50,14 @@ BROLL_PESO_QUALIDADE: float = 0.20    # resolução do arquivo de vídeo
 BROLL_PESO_ORIENTACAO: float = 0.15   # proximidade do aspect ratio de origem com 9:16
 BROLL_PESO_DURACAO: float = 0.10      # folga confortável entre a duração do vídeo e a do trecho
 BROLL_PESO_DIVERSIDADE: float = 0.05  # penalidade leve (não eliminatória) se o vídeo já foi usado neste Short
+# Limiar de relevância (score 0-100): candidato abaixo dele é rejeitado e o trecho cai no fundo neutro.
+# O fator técnico (qualidade+orientação+duração+diversidade) vale no máximo 50 pontos, então com 40
+# um candidato só passa se a relevância da query contribuir de verdade (>= ~0.2 de 1.0 mesmo com
+# arquivo perfeito; ~0.5+ com arquivo mediano). Candidato de query genérica é rejeitado à parte.
+BROLL_SCORE_MINIMO: float = 40.0
+VERSAO_ARQUIVOS_ESTADO: int = 1  # esquema de media_history.json e cache/pexels/metadata.json
+PEXELS_LICENCA: str = "Pexels License"
+MEDIA_FALLBACKS_TAMANHO: int = 50  # quantos registros de fallback guardar
 
 # --- Biblioteca de mídia (MediaManager) ---
 MEDIA_VIDEOS_DIR: str = os.path.join("assets", "videos")  # pode ter subpastas por tema (minecraft/, parkour/, ...)
@@ -681,28 +694,37 @@ class PexelsMediaProvider(MediaProvider):
 
     # --- cache / metadata ---------------------------------------------------
     def _carregar_metadata(self) -> Dict[str, dict]:
-        if not os.path.exists(self.metadata_path):
+        """Lê o metadata do cache. Formato atual: {"versao": 1, "videos": {...}, "fallbacks": [...]};
+        formato antigo (sem "versao"): dict plano id -> entrada, migrado em memória.
+        Arquivo corrompido/versão futura levanta erro claro (nada de cache vazio silencioso)."""
+        dados, versao = ler_json_versionado(self.metadata_path, "Pexels cache", VERSAO_ARQUIVOS_ESTADO)
+        self._fallbacks = []
+        if dados is None:
             return {}
-        try:
-            with open(self.metadata_path, "r", encoding="utf-8") as arquivo:
-                dados = json.load(arquivo)
-            if not isinstance(dados, dict):
-                return {}
-            return {
-                video_id: entrada
-                for video_id, entrada in dados.items()
-                if isinstance(entrada, dict)
-            }
-        except (OSError, json.JSONDecodeError):
-            return {}
+        if not isinstance(dados, dict):
+            raise ArquivoEstadoInvalidoError(f"Pexels cache: formato inválido em '{self.metadata_path}'.")
+        if versao == 0:
+            videos = dados
+        else:
+            videos = dados.get("videos")
+            if not isinstance(videos, dict):
+                raise ArquivoEstadoInvalidoError(f"Pexels cache: campo 'videos' inválido em '{self.metadata_path}'.")
+            fallbacks = dados.get("fallbacks", [])
+            self._fallbacks = [f for f in fallbacks if isinstance(f, dict)] if isinstance(fallbacks, list) else []
+        return {video_id: entrada for video_id, entrada in videos.items() if isinstance(entrada, dict)}
 
     def _salvar_metadata(self) -> None:
         temporario = self.metadata_path + ".tmp"
         try:
             os.makedirs(os.path.dirname(self.metadata_path) or ".", exist_ok=True)
-            with open(temporario, "w", encoding="utf-8") as arquivo:
-                json.dump(self._metadata, arquivo, ensure_ascii=False, indent=2)
-            os.replace(temporario, self.metadata_path)
+            escrever_json_atomico(
+                self.metadata_path,
+                {
+                    "versao": VERSAO_ARQUIVOS_ESTADO,
+                    "videos": self._metadata,
+                    "fallbacks": getattr(self, "_fallbacks", [])[-MEDIA_FALLBACKS_TAMANHO:],
+                },
+            )
         except OSError as err:
             # Nunca derruba a execução por causa do cache — é só uma
             # otimização de banda/quota, não uma etapa crítica.
@@ -712,6 +734,33 @@ class PexelsMediaProvider(MediaProvider):
                     os.remove(temporario)
                 except OSError as cleanup_err:
                     print(f"⚠️ Pexels: não foi possível limpar '{temporario}' ({cleanup_err}).")
+
+    @staticmethod
+    def _proveniencia(video: dict) -> dict:
+        """Fonte da mídia (Pexels License exige só boa prática de crédito, mas guardamos tudo)."""
+        usuario = video.get("user") if isinstance(video.get("user"), dict) else {}
+        return {
+            "fonte": "Pexels",
+            "id": str(video.get("id")),
+            "url": video.get("url"),
+            "autor": usuario.get("name"),
+            "autor_url": usuario.get("url"),
+            "licenca": PEXELS_LICENCA,
+        }
+
+    def registrar_fallback(self, texto: str, motivo: str) -> None:
+        """Guarda no metadata qual trecho caiu no fundo neutro e por quê."""
+        if not hasattr(self, "_fallbacks"):
+            self._fallbacks = []
+        self._fallbacks.append({"trecho": (texto or "")[:120], "motivo": motivo, "em": time.time()})
+        self.ultimo_motivo_fallback = motivo
+        self._salvar_metadata()
+
+    def proveniencia_de(self, caminho: str) -> Optional[dict]:
+        for entrada in self._metadata.values():
+            if entrada.get("caminho") == caminho and isinstance(entrada.get("fonte"), dict):
+                return entrada["fonte"]
+        return None
 
     def _caminho_dentro_do_cache(self, caminho: object) -> Optional[str]:
         if not isinstance(caminho, str) or not caminho:
@@ -1122,8 +1171,16 @@ class PexelsMediaProvider(MediaProvider):
                     "caminho": destino,
                     "baixado_em": time.time(),
                     "query": query,
+                    "fonte": self._proveniencia(video),
                 }
-                novos.append(MediaItem(caminho=destino, categoria=f"pexels/{query}", tipo="video"))
+                novos.append(
+                    MediaItem(
+                        caminho=destino,
+                        categoria=f"pexels/{query}",
+                        tipo="video",
+                        fonte=self._metadata[video_id]["fonte"],
+                    )
+                )
 
         if novos:
             self._salvar_metadata()
@@ -1150,7 +1207,9 @@ class PexelsMediaProvider(MediaProvider):
             melhor = itens[0]
             print(f"🎯 Melhor candidato: {melhor.caminho} ({melhor.categoria})")
         else:
-            print("⚠️ Nenhum candidato Pexels relevante para este trecho.")
+            print("⚠️ Nenhum candidato Pexels relevante para este trecho; usando fundo neutro.")
+            motivo = getattr(self, "ultimo_motivo_rejeicao", None) or "sem resultados utilizáveis"
+            self.registrar_fallback(texto, motivo)
         return itens
 
     def _buscar_com_fallback_de_queries(
@@ -1170,6 +1229,9 @@ class PexelsMediaProvider(MediaProvider):
         validação completa."""
         candidatos_pontuados: List[Tuple[float, dict, dict, str, str, int]] = []
         total_queries = max(1, len(queries))
+        rejeitados_genericos = 0
+        rejeitados_abaixo_limiar = 0
+        self.ultimo_motivo_rejeicao = None
         ids_evitar_video = {
             os.path.splitext(os.path.basename(str(identificador)))[0]
             for identificador in ids_evitar
@@ -1224,6 +1286,12 @@ class PexelsMediaProvider(MediaProvider):
                 score = _pontuar_candidato_broll(
                     video, arquivo, indice_query, total_queries, duracao_alvo, ids_evitar_video
                 )
+                if query in PEXELS_QUERIES_FALLBACK_GENERICAS:
+                    rejeitados_genericos += 1
+                    continue  # cena genérica sugeriria falsamente o fato narrado
+                if score < BROLL_SCORE_MINIMO:
+                    rejeitados_abaixo_limiar += 1
+                    continue
                 candidatos_pontuados.append((score, video, arquivo, video_id, query, indice_query))
                 validos_desta_query += 1
 
@@ -1235,6 +1303,13 @@ class PexelsMediaProvider(MediaProvider):
                 f"rejeitados_por_ausencia_de_arquivo_utilizavel={rejeitados_sem_arquivo_utilizavel} "
                 f"-> candidatos_validos={validos_desta_query}"
             )
+
+        if rejeitados_genericos or rejeitados_abaixo_limiar:
+            self.ultimo_motivo_rejeicao = (
+                f"rejeitados_genericos={rejeitados_genericos} "
+                f"rejeitados_abaixo_do_limiar({BROLL_SCORE_MINIMO:g})={rejeitados_abaixo_limiar}"
+            )
+            print(f"   🚫 Relevância: {self.ultimo_motivo_rejeicao}")
 
         candidatos_pontuados.sort(key=lambda item: item[0], reverse=True)
 
@@ -1299,6 +1374,7 @@ class PexelsMediaProvider(MediaProvider):
                         categoria=f"pexels/score={score:.1f}/fonte=cache",
                         tipo="video",
                         pontuacao=score,
+                        fonte=self._metadata[video_id].get("fonte"),
                     )
                 )
                 continue
@@ -1326,6 +1402,7 @@ class PexelsMediaProvider(MediaProvider):
                 "caminho": destino,
                 "baixado_em": time.time(),
                 "query": query_origem,
+                "fonte": self._proveniencia(video),
             }
             itens.append(
                 MediaItem(
@@ -1333,6 +1410,7 @@ class PexelsMediaProvider(MediaProvider):
                     categoria=f"pexels/score={score:.1f}/fonte=api",
                     tipo="video",
                     pontuacao=score,
+                    fonte=self._metadata[video_id]["fonte"],
                 )
             )
 
@@ -1434,26 +1512,50 @@ class MediaManager:
         # chame o `.descartar()` do provider certo (ex.: invalidar cache do
         # Pexels), sem o chamador precisar saber a origem.
         self._origem: Dict[str, MediaProvider] = {}
+        self.usados_nesta_execucao: List[str] = []
 
     # --- histórico / diversidade (inalterado desde a Fase 5) --------------
     def _carregar_historico(self) -> List[str]:
-        if not os.path.exists(self.arquivo_historico):
+        """Formato atual: {"versao": 1, "itens": [...], "fallbacks": [...]}; formato antigo: lista
+        simples (migrada ao salvar). Arquivo corrompido levanta erro claro: histórico vazio
+        silencioso repetiria mídias já usadas."""
+        self._fallbacks: List[dict] = []
+        dados, versao = ler_json_versionado(self.arquivo_historico, "Histórico de mídia", VERSAO_ARQUIVOS_ESTADO)
+        if dados is None:
             return []
-        try:
-            with open(self.arquivo_historico, "r", encoding="utf-8") as arquivo:
-                dados = json.load(arquivo)
-            if isinstance(dados, list):
-                return [str(item) for item in dados]
-        except (OSError, json.JSONDecodeError):
-            pass
-        return []
+        if versao == 0:
+            itens = dados
+        else:
+            itens = dados.get("itens") if isinstance(dados, dict) else None
+            fallbacks = dados.get("fallbacks", [])
+            if isinstance(fallbacks, list):
+                self._fallbacks = [f for f in fallbacks if isinstance(f, dict)]
+        if not isinstance(itens, list):
+            raise ArquivoEstadoInvalidoError(f"Histórico de mídia: formato inválido em '{self.arquivo_historico}'.")
+        return [str(item) for item in itens]
 
     def _salvar_historico(self) -> None:
         try:
-            with open(self.arquivo_historico, "w", encoding="utf-8") as arquivo:
-                json.dump(self._historico[-MEDIA_HISTORICO_TAMANHO:], arquivo, ensure_ascii=False, indent=2)
+            escrever_json_atomico(
+                self.arquivo_historico,
+                {
+                    "versao": VERSAO_ARQUIVOS_ESTADO,
+                    "itens": self._historico[-MEDIA_HISTORICO_TAMANHO:],
+                    "fallbacks": self._fallbacks[-MEDIA_FALLBACKS_TAMANHO:],
+                },
+            )
         except OSError as err:
             print(f"⚠️ Não foi possível salvar '{self.arquivo_historico}' ({err}); seguindo sem ele.")
+
+    def proveniencia(self, caminhos: List[str]) -> List[dict]:
+        """Proveniência (fonte/autor/id/licença) das mídias remotas entre `caminhos`, para
+        passar como `midias` a `fazer_upload_youtube`. Mídia local entra só com o caminho."""
+        resultado: List[dict] = []
+        for caminho in caminhos:
+            origem = self._origem.get(caminho)
+            fonte = origem.proveniencia_de(caminho) if hasattr(origem, "proveniencia_de") else None
+            resultado.append(fonte or {"fonte": "local", "caminho": caminho})
+        return resultado
 
     def _registrar_uso(self, caminho: str) -> None:
         self._historico.append(caminho)
@@ -1473,6 +1575,7 @@ class MediaManager:
         `FundoInvalidoError` em `escolher_fundo_e_criar_video()`) polua o
         histórico como se tivesse sido usada de verdade."""
         self._registrar_uso(caminho)
+        self.usados_nesta_execucao.append(caminho)
 
     # --- escolha ------------------------------------------------------------
     def escolher_video(self, contexto: Optional[str] = None) -> str:
@@ -1635,6 +1738,8 @@ class MediaManager:
             if candidato is not None:
                 return candidato
 
+        self._fallbacks.append({"trecho": (texto or "")[:120], "motivo": "sem candidato relevante; fundo neutro", "em": time.time()})
+        self._salvar_historico()
         return None
 
     def _tentar_contextual(

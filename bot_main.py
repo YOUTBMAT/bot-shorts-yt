@@ -3,11 +3,12 @@
 import argparse
 import asyncio
 import hashlib
+import json
 import os
-import sys
+import re
 import time
 from types import ModuleType
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from services.media_service import _criar_media_manager
 from services.script_service import gerar_roteiro_gemini
@@ -25,6 +26,97 @@ else:
 
 NARRACAO_PATH = "narracao.mp3"
 LARGURA_LOG_TEMPOS = 22
+RUN_SUMMARY_PATH = "run_summary.json"
+MAX_MENSAGEM = 300
+_TOKEN_LIKE = re.compile(r"[A-Za-z0-9_\-+=]{24,}")
+
+# Palavras-chave por categoria, em ordem de prioridade (primeira que bater vence).
+_CATEGORIAS = (
+    ("credencial", ("invalid_grant", "unauthorized", "401", "credencia", "youtube_token_json", "api key",
+                    "api_key", "refresh token", "token has been expired", "permission_denied", "forbidden")),
+    ("quota", ("quota", "429", "rate limit", "resource_exhausted", "too many requests", "limite diário")),
+    ("rede", ("timeout", "timed out", "connection", "conexão", "socket", "dns", "network", "503", "502", "504",
+              "unreachable", "ssl")),
+    ("render", ("ffmpeg", "moviepy", "render", "codec", "encoder")),
+    ("validacao", ("não passou nos critérios", "validação", "inválido", "invalid", "vídeo vazio")),
+    ("conteudo", ("roteiro", "safety", "bloquead", "blocked", "narração", "tts", "json", "conteúdo")),
+)
+_CAUSA_PROVAVEL = {
+    "rede": "Instabilidade de rede ou serviço externo; tente novamente.",
+    "quota": "Cota ou limite de requisições da API excedido.",
+    "credencial": "Chave ou token inválido/expirado; veja docs/OPERACAO.md (renovação do token).",
+    "render": "Falha ao montar o vídeo (FFmpeg/mídia).",
+    "validacao": "O vídeo ou os dados não passaram nos critérios de qualidade.",
+    "conteudo": "Roteiro ou narração inválidos ou bloqueados.",
+    "desconhecido": "Causa não classificada; veja o log da execução.",
+}
+
+_diagnostico: List[Dict[str, Any]] = []
+
+
+def redigir(texto: object) -> str:
+    """Mascara strings longas parecidas com token/chave e limita o tamanho."""
+    saida = _TOKEN_LIKE.sub("[REDIGIDO]", str(texto))
+    return saida if len(saida) <= MAX_MENSAGEM else saida[:MAX_MENSAGEM] + "..."
+
+
+def classificar_erro(err: BaseException, etapa: str = "") -> str:
+    """Classifica pelo tipo e mensagem (inclui a causa encadeada)."""
+    partes = []
+    atual: Optional[BaseException] = err
+    while atual is not None and len(partes) < 4:
+        partes.append(f"{type(atual).__name__} {atual}")
+        atual = atual.__cause__
+    texto = " ".join(partes).lower()
+    for categoria, palavras in _CATEGORIAS:
+        if any(p in texto for p in palavras):
+            return categoria
+    return "render" if "render" in etapa.lower() else "desconhecido"
+
+
+def _registrar_etapa(nome: str, resultado: str, duracao: float, err: Optional[BaseException] = None) -> None:
+    registro: Dict[str, Any] = {"etapa": nome, "resultado": resultado, "duracao_s": round(duracao, 2)}
+    if err is not None:
+        registro["categoria"] = classificar_erro(err, nome)
+        registro["erro"] = redigir(err)
+        tentativas = getattr(err, "tentativas", None)
+        if isinstance(tentativas, int):
+            registro["tentativas"] = tentativas
+    _diagnostico.append(registro)
+
+
+def _tabela_markdown(resumo: Dict[str, Any]) -> str:
+    falha = next((e for e in resumo["etapas"] if e["resultado"] == "falha"), None)
+    linhas = ["## Publicação de Shorts", "", "| Resultado | Etapa que falhou | Causa provável |", "|---|---|---|"]
+    etapa = falha["etapa"] if falha else "-"
+    causa = _CAUSA_PROVAVEL[falha["categoria"]] if falha else "-"
+    linhas.append(f"| {resumo['resultado']} | {etapa} | {causa} |")
+    linhas += ["", "| Etapa | Resultado | Categoria | Tentativas | Duração (s) |", "|---|---|---|---|---|"]
+    for e in resumo["etapas"]:
+        linhas.append(
+            f"| {e['etapa']} | {e['resultado']} | {e.get('categoria', '-')} | "
+            f"{e.get('tentativas', '-')} | {e['duracao_s']} |"
+        )
+    return "\n".join(linhas) + "\n"
+
+
+def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float) -> None:
+    """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução."""
+    resumo = {
+        "resultado": resultado,
+        "dry_run": dry_run,
+        "duracao_total_s": round(duracao_total, 2),
+        "etapas": list(_diagnostico),
+    }
+    try:
+        with open(RUN_SUMMARY_PATH, "w", encoding="utf-8") as arquivo:
+            json.dump(resumo, arquivo, ensure_ascii=False, indent=2)
+        caminho_step = os.environ.get("GITHUB_STEP_SUMMARY")
+        if caminho_step:
+            with open(caminho_step, "a", encoding="utf-8") as arquivo:
+                arquivo.write(_tabela_markdown(resumo))
+    except OSError as err:
+        print(f"⚠️ Não foi possível gravar o resumo da execução ({redigir(err)}).")
 
 
 def _formatar_linha_log(nome: str, status: str, duracao: float) -> str:
@@ -45,6 +137,7 @@ def _rodar_etapa(nome: str, tempos: Dict[str, float], func, *args, **kwargs):
     except Exception as err:
         duracao = time.perf_counter() - inicio
         tempos[nome] = duracao
+        _registrar_etapa(nome, "falha", duracao, err)
         print(_formatar_linha_log(nome, "FALHOU", duracao))
         mensagem_err = str(err)
         if mensagem_err.startswith("❌"):
@@ -53,6 +146,7 @@ def _rodar_etapa(nome: str, tempos: Dict[str, float], func, *args, **kwargs):
 
     duracao = time.perf_counter() - inicio
     tempos[nome] = duracao
+    _registrar_etapa(nome, "ok", duracao)
     print(_formatar_linha_log(nome, "OK", duracao))
     return resultado
 
@@ -82,6 +176,8 @@ def main(dry_run: Optional[bool] = None) -> None:
     inicio_total = time.perf_counter()
     tempos: Dict[str, float] = {}
     media_manager = None
+    resultado = "falha"
+    _diagnostico.clear()
 
     try:
         titulo, roteiro = _rodar_etapa("🧠 Gemini", tempos, gerar_roteiro_gemini)
@@ -98,8 +194,9 @@ def main(dry_run: Optional[bool] = None) -> None:
             "🎬 Render", tempos, escolher_fundo_e_criar_video, roteiro, audio_path, media_manager
         )
         if not validar_video_final(video_path):
-            print("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
-            sys.exit(1)
+            erro = ValueError("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
+            _registrar_etapa("✅ Validação", "falha", 0.0, erro)
+            raise erro
         if dry_run:
             roteiro_hash = hashlib.sha256(roteiro.encode("utf-8")).hexdigest()
             print(
@@ -107,7 +204,10 @@ def main(dry_run: Optional[bool] = None) -> None:
                 f"  título: {titulo}\n  hash do roteiro: {roteiro_hash}\n  caracteres do roteiro: {len(roteiro)}"
             )
         else:
-            _rodar_etapa("🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro)
+            _rodar_etapa(
+                "🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro,
+                midias=media_manager.proveniencia(media_manager.usados_nesta_execucao),
+            )
     except Exception as err:
         print(f"\n{err}")
         tempos["🏁 Total (com erro)"] = time.perf_counter() - inicio_total
@@ -116,7 +216,9 @@ def main(dry_run: Optional[bool] = None) -> None:
     else:
         tempos["🏁 Total"] = time.perf_counter() - inicio_total
         _log_tempos(tempos)
+        resultado = "dry-run" if dry_run else "sucesso"
     finally:
+        _gravar_resumo(resultado, dry_run, time.perf_counter() - inicio_total)
         if os.path.exists(NARRACAO_PATH):
             os.remove(NARRACAO_PATH)
         if media_manager is not None:

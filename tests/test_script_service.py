@@ -1,4 +1,6 @@
+import json
 import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -7,8 +9,8 @@ from google.genai import errors
 
 from services import script_service as ss
 
-ROTEIRO_OK = " ".join(["palavra"] * 70)
-JSON_OK = '{"titulo": "Titulo bom", "roteiro": "%s"}' % ROTEIRO_OK
+ROTEIRO_OK = " ".join(["Palavra boa para o titulo bom e mais algumas outras."] * 7)
+JSON_OK = json.dumps({"titulo": "Titulo bom palavra", "roteiro": ROTEIRO_OK, "alegacoes": []})
 
 
 def _client(*efeitos):
@@ -28,6 +30,14 @@ def _api(codigo):
 @mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k", "GEMINI_MODELS": "m1,m2"})
 @mock.patch.object(ss.time, "sleep")
 class GerarRoteiroTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for nome, arq in (("HISTORICO_PATH", "h.json"), ("META_PATH", "m.json")):
+            p = mock.patch.object(ss, nome, os.path.join(d.name, arq))
+            p.start()
+            self.addCleanup(p.stop)
+
     def _run(self, client):
         with mock.patch.object(ss.genai, "Client", return_value=client):
             return ss.gerar_roteiro_gemini()
@@ -37,12 +47,12 @@ class GerarRoteiroTest(unittest.TestCase):
 
     def test_sucesso(self, sleep):
         c = _client(_resp(JSON_OK))
-        self.assertEqual(self._run(c), ("Titulo bom", ROTEIRO_OK))
+        self.assertEqual(self._run(c), ("Titulo bom palavra", ROTEIRO_OK))
         sleep.assert_not_called()
 
     def test_503_esgota_modelo_e_cai_no_fallback(self, sleep):
         c = _client(_api(503), _api(503), _api(503), _resp(JSON_OK))
-        self.assertEqual(self._run(c)[0], "Titulo bom")
+        self.assertEqual(self._run(c)[0], "Titulo bom palavra")
         self.assertEqual(self._modelos_usados(c), ["m1", "m1", "m1", "m2"])
         self.assertEqual(sleep.call_count, 2)
 
@@ -62,7 +72,13 @@ class GerarRoteiroTest(unittest.TestCase):
 
     def test_roteiro_invalido_tenta_de_novo(self, sleep):
         c = _client(_resp('{"titulo": "t", "roteiro": "curto"}'), _resp(JSON_OK))
-        self.assertEqual(self._run(c)[0], "Titulo bom")
+        self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+
+    def test_sem_chave_alegacoes_e_rejeitado(self, sleep):
+        sem = json.dumps({"titulo": "Titulo bom palavra", "roteiro": ROTEIRO_OK})
+        c = _client(_resp(sem), _resp(JSON_OK))
+        self._run(c)
+        self.assertEqual(c.models.generate_content.call_count, 2)
 
     def test_tudo_invalido_levanta_erro(self, sleep):
         c = _client(*[_resp("nao e json")] * 6)
