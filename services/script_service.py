@@ -8,6 +8,7 @@ import httpx
 from google import genai
 from google.genai import errors, types
 
+from models.media import escrever_json_atomico
 from services import editorial
 
 
@@ -223,13 +224,12 @@ def _gerar_com_modelo(client, modelo: str, prompt: str, historico: Optional[list
     return titulo, roteiro, alegacoes
 
 
-def _registrar(titulo: str, roteiro: str, alegacoes: list) -> None:
-    """Persiste histórico e fontes; falha de disco não derruba um roteiro já aprovado."""
+def _gravar_meta(titulo: str, roteiro: str, alegacoes: list) -> None:
+    """Grava as fontes (artefato ignorado no git); o histórico é gravado só pelo bot_main após o upload."""
     try:
-        editorial.registrar_historico(HISTORICO_PATH, titulo, roteiro)
-        editorial.gravar_json_atomico(META_PATH, {"titulo": titulo, "roteiro": roteiro, "fontes": alegacoes})
+        escrever_json_atomico(META_PATH, {"titulo": titulo, "roteiro": roteiro, "fontes": alegacoes})
     except OSError as err:
-        print(f"Aviso: não foi possível gravar histórico/fontes: {err}")
+        print(f"Aviso: não foi possível gravar as fontes: {err}")
 
 
 def gerar_roteiro_gemini() -> Tuple[str, str]:
@@ -249,7 +249,7 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
                 titulo, roteiro, alegacoes = _gerar_com_modelo(client, modelo, prompt, historico)
                 print(f"Sucesso utilizando '{modelo}'!")
-                _registrar(titulo, roteiro, alegacoes)
+                _gravar_meta(titulo, roteiro, alegacoes)
                 return titulo, roteiro
             except Exception as err:
                 ultimo_erro = err

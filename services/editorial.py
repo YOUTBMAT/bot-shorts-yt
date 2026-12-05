@@ -11,12 +11,14 @@ Limiares (ajustáveis nas constantes abaixo):
   (tolera flexão: descobriu/descobriram).
 """
 import hashlib
-import json
-import os
 import re
 import unicodedata
 from datetime import datetime, timezone
 from typing import List, Optional
+
+from models.media import ArquivoEstadoInvalidoError, escrever_json_atomico, ler_json_versionado
+
+VERSAO_HISTORICO = 1
 
 SIMILARIDADE_MAX = 0.6
 HISTORICO_JANELA = 30
@@ -141,21 +143,17 @@ def alegacoes_reprovadas(alegacoes: List[dict], revisao: object) -> List[str]:
 
 
 def carregar_historico(caminho: str) -> List[dict]:
-    try:
-        with open(caminho, encoding="utf-8") as f:
-            dados = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    """Lê o histórico. Inexistente = vazio; corrompido/versão futura = ArquivoEstadoInvalidoError.
+
+    Aceita o formato antigo (lista pura, versão 0) e o atual {"versao": 1, "itens": [...]}.
+    """
+    dados, _ = ler_json_versionado(caminho, "Histórico de roteiros", VERSAO_HISTORICO)
+    if dados is None:
         return []
-    return dados if isinstance(dados, list) else []
-
-
-def gravar_json_atomico(caminho: str, dados: object) -> None:
-    tmp = caminho + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(dados, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, caminho)
+    itens = dados.get("itens") if isinstance(dados, dict) else dados
+    if not isinstance(itens, list):
+        raise ArquivoEstadoInvalidoError(f"Histórico de roteiros: formato inválido em '{caminho}'.")
+    return itens
 
 
 def registrar_historico(caminho: str, titulo: str, roteiro: str, agora: Optional[datetime] = None) -> None:
@@ -166,4 +164,6 @@ def registrar_historico(caminho: str, titulo: str, roteiro: str, agora: Optional
         "data": (agora or datetime.now(timezone.utc)).isoformat(),
         "hash": hash_roteiro(roteiro),
     })
-    gravar_json_atomico(caminho, historico[-HISTORICO_MAX_ENTRADAS:])
+    escrever_json_atomico(
+        caminho, {"versao": VERSAO_HISTORICO, "itens": historico[-HISTORICO_MAX_ENTRADAS:]}
+    )

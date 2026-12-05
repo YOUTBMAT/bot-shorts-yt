@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from models.media import ArquivoEstadoInvalidoError
 from services import editorial as ed
 from services import script_service as ss
 
@@ -81,9 +82,30 @@ class PuraTest(unittest.TestCase):
             self.assertEqual([i["titulo"] for i in h], ["T", "T2"])
             self.assertEqual(h[0]["hash"], ed.hash_roteiro(ROTEIRO))
             self.assertFalse(os.path.exists(p + ".tmp"))
+            with open(p, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["versao"], ed.VERSAO_HISTORICO)
+
+    def test_historico_corrompido_nao_e_sobrescrito(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "h.json")
             with open(p, "w") as f:
                 f.write("{lixo")
-            self.assertEqual(ed.carregar_historico(p), [])
+            with self.assertRaises(ArquivoEstadoInvalidoError):
+                ed.carregar_historico(p)
+            with self.assertRaises(ArquivoEstadoInvalidoError):
+                ed.registrar_historico(p, "T", ROTEIRO)
+            with open(p) as f:
+                self.assertEqual(f.read(), "{lixo")
+
+    def test_historico_lista_antiga_e_migrada(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "h.json")
+            with open(p, "w") as f:
+                json.dump([{"titulo": "Velho", "roteiro": "x", "hash": "h"}], f)
+            ed.registrar_historico(p, "Novo", ROTEIRO)
+            self.assertEqual([i["titulo"] for i in ed.carregar_historico(p)], ["Velho", "Novo"])
+            with open(p) as f:
+                self.assertIsInstance(json.load(f), dict)
 
 
 @mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k", "GEMINI_MODELS": "m1"})
@@ -105,12 +127,12 @@ class IntegracaoTest(unittest.TestCase):
         with mock.patch.object(ss.genai, "Client", return_value=client):
             return ss.gerar_roteiro_gemini(), client
 
-    def test_aprovado_registra_fontes_e_historico(self, sleep):
+    def test_aprovado_grava_fontes_mas_nao_historico(self, sleep):
         (res, client) = self._run(_resp(_gen()), _resp(REV_OK))
         self.assertEqual(res[0], "O polvo tem três corações")
         with open(self.meta, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["fontes"][0]["fonte_url"], FONTE["url"])
-        self.assertEqual(len(ed.carregar_historico(self.hist)), 1)
+        self.assertFalse(os.path.exists(self.hist))
         self.assertEqual(client.models.generate_content.call_count, 2)
 
     def test_alegacao_duvidosa_rejeita_e_regenera(self, sleep):

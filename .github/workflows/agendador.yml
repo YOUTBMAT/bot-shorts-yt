@@ -158,7 +158,7 @@ jobs:
             fi
           done
 
-          if ! git diff --cached --quiet -- media_history.json estado_publicacao.json; then
+          if ! git diff --cached --quiet -- media_history.json estado_publicacao.json historico_roteiros.json; then
             git commit -m "Persist bot publication state"
             git push
           else

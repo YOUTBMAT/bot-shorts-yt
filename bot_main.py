@@ -11,7 +11,8 @@ from types import ModuleType
 from typing import Any, Dict, List, Optional
 
 from services.media_service import _criar_media_manager
-from services.script_service import gerar_roteiro_gemini
+from services.editorial import registrar_historico
+from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
 from services.youtube_service import fazer_upload_youtube
@@ -161,6 +162,14 @@ def _log_tempos(tempos: Dict[str, float]) -> None:
     print(f"{rotulo_ram} {'.' * pontos} {_ram_aproximada_mb():.0f} MB")
 
 
+def _registrar_historico_roteiro(titulo: str, roteiro: str) -> None:
+    """Registra o roteiro publicado; o vídeo já está no ar, então falha aqui só avisa."""
+    try:
+        registrar_historico(HISTORICO_PATH, titulo, roteiro)
+    except Exception as err:
+        print(f"⚠️ Roteiro publicado, mas o histórico não foi gravado ({redigir(err)}).")
+
+
 def _dry_run_ativo(dry_run: Optional[bool]) -> bool:
     if dry_run is not None:
         return dry_run
@@ -208,6 +217,7 @@ def main(dry_run: Optional[bool] = None) -> None:
                 "🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro,
                 midias=media_manager.proveniencia(media_manager.usados_nesta_execucao),
             )
+            _registrar_historico_roteiro(titulo, roteiro)
     except Exception as err:
         print(f"\n{err}")
         tempos["🏁 Total (com erro)"] = time.perf_counter() - inicio_total
