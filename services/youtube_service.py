@@ -142,6 +142,11 @@ def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
         video_id = resposta["id"]
     except Exception as err:
         mensagem = _mensagem_erro_upload(err, info_token)
+        if not isinstance(err, HttpError):
+            # Timeout/conexão: o vídeo pode ter subido. Mantém EM_ANDAMENTO para
+            # bloquear republicação até reconciliação manual com o canal.
+            mensagem += " Resultado do upload AMBÍGUO: estado mantido EM_ANDAMENTO; confira o canal antes de rodar de novo."
+            raise RuntimeError(mensagem) from None
         try:
             _registrar_status(estado, roteiro_hash, "FALHA")
         except RuntimeError as err_estado:

@@ -59,12 +59,15 @@ class EstadoPublicacaoTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             yt.fazer_upload_youtube(self.video, "t", "r")
         self.assertNotIn("SEGREDO123", str(ctx.exception))
-        self.assertEqual(self._estado()[self._hash("r")]["status"], "FALHA")
+        # Erro não-HTTP = upload ambíguo: mantém EM_ANDAMENTO para não republicar.
+        self.assertEqual(self._estado()[self._hash("r")]["status"], "EM_ANDAMENTO")
+        self.assertIn("AMBÍGUO", str(ctx.exception))
 
     def test_http_error_mensagem_acionavel(self):
         self.execute.side_effect = HttpError(_Resp(), b"{}")
         with self.assertRaises(RuntimeError) as ctx:
             yt.fazer_upload_youtube(self.video, "t", "r")
+        self.assertEqual(self._estado()[self._hash("r")]["status"], "FALHA")
         self.assertIn("HTTP 403", str(ctx.exception))
         self.assertIn("cota", str(ctx.exception))
 
