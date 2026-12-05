@@ -5,6 +5,7 @@ from unittest import mock
 
 from models.media import MediaItem
 from services import media_service
+from services.media import pexels_api
 
 Provider = media_service.PexelsMediaProvider
 
@@ -42,7 +43,7 @@ class BrollRelevanciaTest(unittest.TestCase):
 
     def _buscar_com_score(self, score):
         with mock.patch.object(self.p, "_buscar", return_value=[_video(2)]), mock.patch.object(
-            media_service, "_pontuar_candidato_broll", return_value=score
+            pexels_api, "_pontuar_candidato_broll", return_value=score
         ):
             return self.p._buscar_com_fallback_de_queries(["saturn rings"], 5.0, set())
 

@@ -11,6 +11,7 @@ from types import ModuleType
 from typing import Any, Dict, List, Optional
 
 from services.media_service import _criar_media_manager
+from services.metricas import METRICAS_PATH, registrar_execucao
 from services.editorial import registrar_historico
 from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini
 from services.tts_service import gerar_audio_edge_tts
@@ -101,12 +102,13 @@ def _tabela_markdown(resumo: Dict[str, Any]) -> str:
     return "\n".join(linhas) + "\n"
 
 
-def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float) -> None:
-    """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução."""
+def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float, fallback_midia: Optional[bool] = None) -> Dict[str, Any]:
+    """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução. Devolve o resumo."""
     resumo = {
         "resultado": resultado,
         "dry_run": dry_run,
         "duracao_total_s": round(duracao_total, 2),
+        "fallback_midia": fallback_midia,
         "etapas": list(_diagnostico),
     }
     try:
@@ -118,6 +120,26 @@ def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float) -> None:
                 arquivo.write(_tabela_markdown(resumo))
     except OSError as err:
         print(f"⚠️ Não foi possível gravar o resumo da execução ({redigir(err)}).")
+    return resumo
+
+
+def _registrar_metricas(resumo: Dict[str, Any]) -> None:
+    """Acumula em metricas.json; falha aqui só avisa."""
+    try:
+        registrar_execucao(resumo, os.path.join(os.path.dirname(RUN_SUMMARY_PATH), METRICAS_PATH))
+    except Exception as err:
+        print(f"⚠️ Não foi possível gravar as métricas ({redigir(err)}).")
+
+
+def _usou_fallback_local(media_manager) -> Optional[bool]:
+    """True se alguma mídia usada veio da biblioteca local/fundo.mp4; None se desconhecido."""
+    if media_manager is None:
+        return None
+    try:
+        midias = media_manager.proveniencia(media_manager.usados_nesta_execucao)
+        return any(m.get("fonte") == "local" for m in midias)
+    except Exception:
+        return None
 
 
 def _formatar_linha_log(nome: str, status: str, duracao: float) -> str:
@@ -228,7 +250,9 @@ def main(dry_run: Optional[bool] = None) -> None:
         _log_tempos(tempos)
         resultado = "dry-run" if dry_run else "sucesso"
     finally:
-        _gravar_resumo(resultado, dry_run, time.perf_counter() - inicio_total)
+        _registrar_metricas(
+            _gravar_resumo(resultado, dry_run, time.perf_counter() - inicio_total, _usou_fallback_local(media_manager))
+        )
         if os.path.exists(NARRACAO_PATH):
             os.remove(NARRACAO_PATH)
         if media_manager is not None:

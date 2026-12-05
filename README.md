@@ -4,54 +4,60 @@ Bot que cria e publica vídeos curtos: gera um roteiro, produz a narração, mon
 
 ## Arquitetura
 
-`bot_main.py` é o orquestrador do pipeline. A lógica de cada etapa está isolada em serviços Python:
+`bot_main.py` orquestra o pipeline. Cada etapa fica em um serviço Python:
 
-- `services/script_service.py` gera e valida roteiros com Gemini, incluindo retentativas para falhas temporárias.
-- `services/tts_service.py` gera a narração com `edge-tts`, sem depender dos provedores pagos OpenAI, Google Cloud TTS ou ElevenLabs. A biblioteca é gratuita e usa as vozes online do Microsoft Edge; não requer uma chave de API de TTS.
-- `services/media_service.py` seleciona mídias locais ou busca vídeos contextuais no Pexels, com cache, controle de downloads e histórico para reduzir repetições.
-- `services/video_service.py` transcreve a narração, sincroniza legendas e compõe/renderiza o vídeo vertical.
-- `services/youtube_service.py` verifica o estado de publicação, autentica na YouTube Data API e publica o vídeo.
+- `services/script_service.py`: gera e valida roteiros com Gemini, com retentativas e lista de modelos (`GEMINI_MODELS`).
+- `services/editorial.py`: histórico de roteiros (`historico_roteiros.json`) para evitar repetição.
+- `services/tts_service.py`: narração com `edge-tts` (gratuito, sem chave de API; voz padrão `pt-BR-AntonioNeural`, troque com `TTS_VOICE`).
+- `services/media_service.py`: B-roll contextual do Pexels (com cache e histórico) e fallback local. Veja `docs/ASSETS.md`.
+- `services/video_service.py`: transcrição (faster-whisper), legendas sincronizadas e render do vídeo vertical. As legendas são desenhadas com **Pillow** (não usa ImageMagick); precisa de fontes DejaVu.
+- `services/qa_audiovisual.py`: QA audiovisual do render.
+- `services/youtube_service.py`: estado de publicação, autenticação e upload.
+- `services/metricas.py`: acumula métricas de cada execução em `metricas.json`. Veja `docs/METRICAS.md`.
 
-O pipeline tenta encontrar B-roll relevante para cada trecho da narração no Pexels antes de recorrer às mídias locais. Se a busca contextual não encontrar material adequado, o serviço usa a biblioteca local e, como último recurso, o vídeo genérico `fundo.mp4`.
+O B-roll vem do Pexels quando `PEXELS_API_KEY` existe. Sem resultado adequado, o serviço usa a biblioteca local e, por último, `fundo.mp4`.
 
-Antes do upload, o vídeo renderizado passa por uma validação técnica: precisa existir, não estar vazio, ter resolução exata de **1080 × 1920**, conter áudio e ter duração positiva. Vídeos que não atendem a esses critérios não são publicados.
+## Validação e QA
 
-## Persistência de estado
+Antes do upload o vídeo precisa: existir e não estar vazio, ter **1080 × 1920**, ter áudio, duração positiva e no máximo a duração de um Short, e passar no QA audiovisual (incluindo legendas sincronizadas). Vídeo reprovado não é publicado.
 
-O serviço do YouTube registra em `estado_publicacao.json` o hash SHA-256 do roteiro publicado, seu status (`PUBLICADO`) e o ID retornado pela API. Se o mesmo roteiro for processado novamente, o upload é ignorado.
+## Estado e persistência
 
-O workflow `.github/workflows/agendador.yml` tem permissão de escrita no repositório e, ao final da execução, faz commit e push de alterações em `media_history.json`, `estado_publicacao.json` e `cache/`. Assim, o histórico de mídia e o estado de publicação sobrevivem entre execuções em runners efêmeros.
+`estado_publicacao.json` guarda, por hash SHA-256 do roteiro, um dos estados:
 
-## Requisitos
+- `EM_ANDAMENTO`: upload iniciado, resultado desconhecido. O bot recusa republicar até alguém reconciliar (`docs/OPERACAO.md`).
+- `PUBLICADO`: com o ID do vídeo. O mesmo roteiro não é enviado de novo.
+- `FALHA`: o upload falhou com erro conhecido.
 
-- Python 3.14 e FFmpeg.
-- ImageMagick e fontes DejaVu para renderização das legendas.
-- Dependências Python listadas em `requirements.txt`:
+O job `publicar` do workflow `.github/workflows/agendador.yml` faz commit e push (mensagem "Persist bot publication state") **somente** de `media_history.json`, `estado_publicacao.json`, `historico_roteiros.json` e `metricas.json`. O `cache/pexels` **não** vai para o git: ele é guardado com `actions/cache`. `run_summary.json` vai como artifact `run-summary` (14 dias).
+
+## Workflow (GitHub Actions)
+
+Roda todo dia às 18:00 UTC (15:00 em Brasília) e manualmente (`workflow_dispatch`, com a opção `dry_run`). Jobs:
+
+1. `testes`: instala dependências e roda `python -m unittest discover -s tests -v`.
+2. `publicar`: depende de `testes`; roda o bot, persiste o estado e anexa o resumo.
+3. `alerta`: se algo falhar, abre ou comenta a issue "Falha na publicação diária".
+
+## Dry-run
+
+`python bot_main.py --dry-run` (ou `DRY_RUN=1`) gera e valida o vídeo, mas não faz upload nem altera `estado_publicacao.json`. Detalhes em `docs/OPERACAO.md`.
+
+## Início rápido
 
 ```sh
 python -m pip install -r requirements.txt
-```
-
-## Configuração
-
-Configure as variáveis de ambiente necessárias antes de executar o bot:
-
-- `GEMINI_API_KEY`: chave de acesso ao Gemini.
-- `YOUTUBE_TOKEN_JSON`: credenciais autorizadas para a YouTube Data API.
-- `PEXELS_API_KEY`: opcional; sem ela, o serviço utiliza a biblioteca local de vídeos.
-
-Não é necessária chave de API para o Edge TTS. Nunca adicione credenciais ao repositório.
-
-## Execução e testes
-
-Execute o bot com:
-
-```sh
-python bot_main.py
-```
-
-O workflow agenda a publicação diariamente às 18:00 UTC e também permite execução manual pelo GitHub Actions. Execute os testes unitários com:
-
-```sh
+python bot_main.py --dry-run
 python -m unittest discover -s tests -v
 ```
+
+Nunca adicione credenciais ao repositório.
+
+## Documentação
+
+- `docs/SETUP.md`: instalação local, secrets, token OAuth, quotas, troubleshooting.
+- `docs/OPERACAO.md`: dry-run, resumo da execução, reconciliar `EM_ANDAMENTO`, renovar token.
+- `docs/ASSETS.md`: `fundo.mp4` (Git LFS), `musica.mp3`, cache.
+- `docs/METRICAS.md`: métricas e metas propostas.
+- `docs/MIDIA_LICENCAS.md`: licenças das mídias.
+- `docs/DEPENDENCIAS.md`: dependências.
