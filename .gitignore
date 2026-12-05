@@ -10,3 +10,6 @@ narracao.mp3
 video_final.mp4
 debug_render/
 .venv/
+run_summary.json
+qa/
+roteiro_meta.json

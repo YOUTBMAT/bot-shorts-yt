@@ -1809,6 +1809,26 @@ def escolher_fundo_e_criar_video(
     )
 
 
+def _qa_audiovisual(caminho_video: str, largura: int, altura: int) -> bool:
+    """QA via ffmpeg + safe area da legenda (pior caso: 2 linhas). Só erros reprovam."""
+    from services import qa_audiovisual as qa
+
+    erros, avisos = qa.avaliar_video(caminho_video)
+    altura_linha = int(LEGEND_FONT_SIZE * 1.4)
+    h = 2 * altura_linha + LEGEND_LINE_SPACING
+    w = int(largura * LEGEND_WIDTH_FRACTION)
+    y = max(int(altura * SAFE_AREA_TOP), altura - int(altura * SAFE_AREA_BOTTOM) - h)
+    erros += qa.verificar_safe_area(
+        largura, altura, (largura - w) // 2, y, w, h,
+        {"topo": SAFE_AREA_TOP, "base": SAFE_AREA_BOTTOM, "lado": SAFE_AREA_SIDE},
+    )
+    for aviso in avisos:
+        print(f"⚠️ QA: {aviso}")
+    for erro in erros:
+        print(f"❌ Falha no QA audiovisual: {erro}")
+    return not erros
+
+
 def validar_video_final(caminho_video: str) -> bool:
     """Confirma os requisitos técnicos do arquivo de vídeo renderizado."""
     if not os.path.isfile(caminho_video):
@@ -1837,7 +1857,7 @@ def validar_video_final(caminho_video: str) -> bool:
         elif clip.duration > SHORT_DURACAO_MAXIMA:
             print(f"❌ Falha na validação: duração {clip.duration:.1f}s excede o máximo de Short ({SHORT_DURACAO_MAXIMA:.0f}s)")
         else:
-            valido = True
+            valido = _qa_audiovisual(caminho_video, largura, altura)
     except Exception as err:
         print(f"❌ Falha na validação: erro ao inspecionar o vídeo {caminho_video} ({err})")
     finally:
@@ -1920,6 +1940,10 @@ def criar_video(
                 f"do áudio ({duracao_final:.2f}s) foram ajustadas/descartadas."
             )
         grupos = agrupar_palavras_em_blocos(palavras)
+        from services.qa_audiovisual import verificar_sincronia
+        erros_sync = verificar_sincronia([(p.start, p.end) for p in palavras], duracao_final)
+        if erros_sync:
+            raise RuntimeError("❌ Legendas dessincronizadas: " + "; ".join(erros_sync[:5]))
         pontos_de_corte = [grupo[0].start for grupo in grupos]
 
         segmentos = _definir_segmentos_broll(pontos_de_corte, duracao_final)

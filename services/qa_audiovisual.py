@@ -1,0 +1,173 @@
+"""QA audiovisual do vídeo final: ffprobe/ffmpeg + checagens puras.
+
+Resultado: (erros, avisos). Erros bloqueiam o upload; avisos só vão para o log.
+"""
+import json
+import os
+import re
+import subprocess
+from typing import Dict, List, Optional, Sequence, Tuple
+
+DURACAO_ALVO: Tuple[float, float] = (15.0, 60.0)  # fora disso: aviso
+DURACAO_LIMITE: Tuple[float, float] = (1.0, 180.0)  # fora disso: erro
+FPS_FAIXA: Tuple[float, float] = (24.0, 60.0)
+PRETO_MAX_CONTINUO: float = 1.0
+PRETO_MAX_FRACAO: float = 0.10
+SILENCIO_MAX_CONTINUO: float = 2.0
+CLIPPING_DB: float = -0.1
+# Margens padrão (frações da tela); o video_service passa as suas.
+MARGENS_PADRAO: Dict[str, float] = {"topo": 0.12, "base": 0.20, "lado": 0.08}
+
+
+def _rodar(cmd: List[str]) -> subprocess.CompletedProcess:
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        creationflags=flags, timeout=600,
+    )
+
+
+# ---------------------------------------------------------------- puras
+def verificar_safe_area(
+    largura: int, altura: int, x: float, y: float, w: float, h: float,
+    margens: Optional[Dict[str, float]] = None,
+) -> List[str]:
+    """Erros se a caixa (x, y, w, h) sai da área segura de Shorts."""
+    m = {**MARGENS_PADRAO, **(margens or {})}
+    erros = []
+    if x < largura * m["lado"] or x + w > largura * (1 - m["lado"]):
+        erros.append("legenda fora da margem lateral segura")
+    if y < altura * m["topo"]:
+        erros.append("legenda invade a margem superior segura")
+    if y + h > altura * (1 - m["base"]):
+        erros.append("legenda invade a margem inferior segura")
+    return erros
+
+
+def verificar_sincronia(
+    segmentos: Sequence[Tuple[float, float]], duracao_audio: float, tol: float = 0.25
+) -> List[str]:
+    """Erros se (start, end) saem do áudio, invertem ou não são monotônicos."""
+    erros = []
+    anterior_inicio = 0.0
+    for i, (ini, fim) in enumerate(segmentos):
+        if fim < ini:
+            erros.append(f"segmento {i}: fim antes do início")
+        if ini < anterior_inicio - 1e-6:
+            erros.append(f"segmento {i}: início não monotônico")
+        if ini < 0 or fim > duracao_audio + tol:
+            erros.append(f"segmento {i}: fora da duração do áudio ({duracao_audio:.2f}s)")
+        anterior_inicio = max(anterior_inicio, ini)
+    return erros
+
+
+def checar_duracao(duracao: float, alvo=DURACAO_ALVO, limite=DURACAO_LIMITE) -> Tuple[List[str], List[str]]:
+    if duracao < limite[0] or duracao > limite[1]:
+        return [f"duração {duracao:.1f}s fora de {limite[0]:.0f}-{limite[1]:.0f}s"], []
+    if duracao < alvo[0] or duracao > alvo[1]:
+        return [], [f"duração {duracao:.1f}s fora do alvo {alvo[0]:.0f}-{alvo[1]:.0f}s"]
+    return [], []
+
+
+def _parse_fps(texto: str) -> float:
+    num, _, den = texto.partition("/")
+    try:
+        return float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def parse_intervalos(stderr: str, chave_ini: str, chave_dur: str, total: float) -> List[float]:
+    """Durações de intervalos (blackdetect/silencedetect). Início sem fim vai até `total`."""
+    duracoes: List[float] = []
+    inicio: Optional[float] = None
+    for linha in stderr.splitlines():
+        if re.search(rf"{chave_ini}:\s*[\d.]+", linha) and chave_dur not in linha:
+            inicio = float(re.search(rf"{chave_ini}:\s*([\d.]+)", linha).group(1))
+        m = re.search(rf"{chave_dur}:\s*([\d.]+)", linha)
+        if m:
+            duracoes.append(float(m.group(1)))
+            inicio = None
+    if inicio is not None:
+        duracoes.append(max(total - inicio, 0.0))
+    return duracoes
+
+
+# ---------------------------------------------------------------- ffmpeg
+def _probe(caminho: str) -> dict:
+    r = _rodar(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", caminho])
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or "ffprobe falhou")
+    return json.loads(r.stdout)
+
+
+def _filtrar(caminho: str, flag: str, filtro: str) -> str:
+    return _rodar(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, flag, filtro, "-f", "null", "-"]).stderr
+
+
+def _extrair_frames(caminho: str, duracao: float, pasta: str) -> List[str]:
+    os.makedirs(pasta, exist_ok=True)
+    nomes = []
+    for nome, t in (("inicio", 0.0), ("meio", duracao / 2), ("fim", max(duracao - 0.1, 0.0))):
+        destino = os.path.join(pasta, f"frame_{nome}.png")
+        _rodar(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", caminho, "-frames:v", "1", destino])
+        if os.path.isfile(destino):
+            nomes.append(destino)
+    return nomes
+
+
+def _checar_streams(info: dict) -> Tuple[List[str], List[str], float]:
+    erros: List[str] = []
+    avisos: List[str] = []
+    video = next((s for s in info["streams"] if s["codec_type"] == "video"), None)
+    audio = next((s for s in info["streams"] if s["codec_type"] == "audio"), None)
+    if video is None or video.get("codec_name") != "h264":
+        erros.append(f"codec de vídeo {video and video.get('codec_name')} (esperado h264)")
+    if audio is None or audio.get("codec_name") != "aac":
+        erros.append(f"codec de áudio {audio and audio.get('codec_name')} (esperado aac)")
+    if video is not None:
+        fps = _parse_fps(video.get("avg_frame_rate", "0/1"))
+        if not FPS_FAIXA[0] <= fps <= FPS_FAIXA[1]:
+            erros.append(f"FPS {fps:.2f} fora de {FPS_FAIXA[0]:.0f}-{FPS_FAIXA[1]:.0f}")
+    duracao = float(info["format"].get("duration", 0) or 0)
+    e, a = checar_duracao(duracao)
+    return erros + e, avisos + a, duracao
+
+
+def _checar_conteudo(caminho: str, duracao: float) -> Tuple[List[str], List[str]]:
+    erros: List[str] = []
+    avisos: List[str] = []
+    r = _rodar(["ffmpeg", "-v", "error", "-i", caminho, "-f", "null", "-"])
+    linhas = [l for l in r.stderr.splitlines() if l.strip()]
+    if r.returncode != 0 or linhas:
+        erros.append(f"falha de decodificação: {' | '.join(linhas)[:200]}")
+    pretos = parse_intervalos(_filtrar(caminho, "-vf", "blackdetect=d=0.1:pix_th=0.10"), "black_start", "black_duration", duracao)
+    if pretos and (max(pretos) > PRETO_MAX_CONTINUO or sum(pretos) > PRETO_MAX_FRACAO * duracao):
+        erros.append(f"frames pretos: {sum(pretos):.1f}s (maior trecho {max(pretos):.1f}s)")
+    saida_audio = _filtrar(caminho, "-af", "silencedetect=noise=-50dB:d=0.5,volumedetect")
+    silencios = parse_intervalos(saida_audio, "silence_start", "silence_duration", duracao)
+    if silencios and max(silencios) > SILENCIO_MAX_CONTINUO:
+        erros.append(f"áudio silencioso por {max(silencios):.1f}s contínuos")
+    m = re.search(r"max_volume:\s*(-?[\d.]+) dB", saida_audio)
+    if m and float(m.group(1)) >= CLIPPING_DB:
+        avisos.append(f"possível clipping (max_volume {m.group(1)} dB)")
+    return erros, avisos
+
+
+def avaliar_video(caminho: str, pasta_qa: Optional[str] = None) -> Tuple[List[str], List[str]]:
+    """Roda todas as checagens; grava frames e qa_report.json em `qa/` ao lado do vídeo."""
+    pasta_qa = pasta_qa or os.path.join(os.path.dirname(os.path.abspath(caminho)), "qa")
+    erros: List[str] = []
+    avisos: List[str] = []
+    frames: List[str] = []
+    try:
+        erros, avisos, duracao = _checar_streams(_probe(caminho))
+        e, a = _checar_conteudo(caminho, duracao)
+        erros, avisos = erros + e, avisos + a
+        frames = _extrair_frames(caminho, duracao, pasta_qa)
+    except Exception as err:  # ffprobe ausente, JSON inválido, timeout...
+        erros.append(f"QA não executou: {err}")
+    os.makedirs(pasta_qa, exist_ok=True)
+    with open(os.path.join(pasta_qa, "qa_report.json"), "w", encoding="utf-8") as f:
+        json.dump({"video": caminho, "erros": erros, "avisos": avisos, "frames": frames}, f, ensure_ascii=False, indent=2)
+    return erros, avisos

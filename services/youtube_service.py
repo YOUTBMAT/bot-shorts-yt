@@ -3,11 +3,14 @@
 import hashlib
 import json
 import os
+from typing import Optional
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
+
+from models.media import ArquivoEstadoInvalidoError, escrever_json_atomico, ler_json_versionado
 
 YOUTUBE_CATEGORY_ID: str = "27"
 YOUTUBE_TAGS = ["shorts", "curiosidades", "fatos interessantes", "ciencia", "viral"]
@@ -19,15 +22,18 @@ YOUTUBE_DESCRICAO_TEMPLATE: str = (
 ESTADO_PUBLICACAO_PATH = "estado_publicacao.json"
 
 
-def _carregar_estado_publicacao() -> dict:
-    if not os.path.exists(ESTADO_PUBLICACAO_PATH):
-        return {"publicacoes": {}}
+ESTADO_PUBLICACAO_VERSAO: int = 1  # 0 = formato antigo sem "versao" (migrado ao salvar)
 
+
+def _carregar_estado_publicacao() -> dict:
     try:
-        with open(ESTADO_PUBLICACAO_PATH, "r", encoding="utf-8") as arquivo:
-            estado = json.load(arquivo)
-    except (OSError, json.JSONDecodeError) as err:
+        estado, _versao = ler_json_versionado(
+            ESTADO_PUBLICACAO_PATH, "❌ Upload", ESTADO_PUBLICACAO_VERSAO
+        )
+    except ArquivoEstadoInvalidoError as err:
         raise RuntimeError(f"❌ Upload: não foi possível ler {ESTADO_PUBLICACAO_PATH} ({err}).") from err
+    if estado is None:
+        return {"versao": ESTADO_PUBLICACAO_VERSAO, "publicacoes": {}}
 
     if not isinstance(estado, dict) or not isinstance(estado.get("publicacoes"), dict):
         raise RuntimeError(f"❌ Upload: formato inválido em {ESTADO_PUBLICACAO_PATH}.")
@@ -35,12 +41,9 @@ def _carregar_estado_publicacao() -> dict:
 
 
 def _salvar_estado_publicacao(estado: dict) -> None:
-    caminho_temporario = f"{ESTADO_PUBLICACAO_PATH}.tmp"
+    estado["versao"] = ESTADO_PUBLICACAO_VERSAO
     try:
-        with open(caminho_temporario, "w", encoding="utf-8") as arquivo:
-            json.dump(estado, arquivo, ensure_ascii=False, indent=2)
-            arquivo.write("\n")
-        os.replace(caminho_temporario, ESTADO_PUBLICACAO_PATH)
+        escrever_json_atomico(ESTADO_PUBLICACAO_PATH, estado)
     except OSError as err:
         raise RuntimeError(
             f"❌ Upload concluído, mas não foi possível salvar {ESTADO_PUBLICACAO_PATH} ({err})."
@@ -72,16 +75,24 @@ def _mensagem_erro_upload(err: Exception, info_token: dict) -> str:
     return _redigir(f"❌ Upload: falha ao publicar no YouTube ({type(err).__name__}: {err}).", info_token)
 
 
-def _registrar_status(estado: dict, roteiro_hash: str, status: str, video_id: str = "") -> None:
+def _registrar_status(
+    estado: dict, roteiro_hash: str, status: str, video_id: str = "", midias: Optional[list] = None
+) -> None:
     registro = {"status": status}
     if video_id:
         registro["video_id"] = video_id
+    if midias:
+        registro["midias"] = midias  # proveniencia (fonte/autor/id/licenca) das midias usadas
     estado["publicacoes"][roteiro_hash] = registro
     _salvar_estado_publicacao(estado)
 
 
-def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
-    """Publica o vídeo final no YouTube Shorts e retorna seu ID."""
+def fazer_upload_youtube(
+    caminho_video: str, titulo: str, roteiro: str, midias: Optional[list] = None
+) -> str:
+    """Publica o vídeo final no YouTube Shorts e retorna seu ID.
+
+    `midias` (opcional): lista de dicts de proveniência gravada no estado."""
     print("🚀 [4/4] Enviando o vídeo para o YouTube Shorts...")
 
     roteiro_hash = hashlib.sha256(roteiro.encode("utf-8")).hexdigest()
@@ -154,5 +165,5 @@ def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
         raise RuntimeError(mensagem) from None
 
     print(f"✅ Sucesso! Vídeo publicado com o ID: {video_id}")
-    _registrar_status(estado, roteiro_hash, "PUBLICADO", video_id)
+    _registrar_status(estado, roteiro_hash, "PUBLICADO", video_id, midias)
     return video_id

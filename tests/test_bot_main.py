@@ -16,6 +16,7 @@ class BotMainTest(unittest.TestCase):
             "_criar_media_manager": mock.patch.object(bot_main, "_criar_media_manager", return_value=self.mm),
             "escolher_fundo_e_criar_video": mock.patch.object(bot_main, "escolher_fundo_e_criar_video", return_value="out.mp4"),
             "validar_video_final": mock.patch.object(bot_main, "validar_video_final", return_value=True),
+            "registrar_historico": mock.patch.object(bot_main, "registrar_historico"),
             "fazer_upload_youtube": mock.patch.object(bot_main, "fazer_upload_youtube", return_value="id1"),
         }
         self.m = {k: p.start() for k, p in patches.items()}
@@ -33,6 +34,25 @@ class BotMainTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DRY_RUN": ""}):
             self._run()
         self.m["fazer_upload_youtube"].assert_called_once()
+
+    def test_historico_so_apos_upload_ok(self):
+        self._run(dry_run=False)
+        self.m["registrar_historico"].assert_called_once_with(bot_main.HISTORICO_PATH, "Tit", "Rot")
+
+    def test_dry_run_nao_grava_historico(self):
+        self._run(dry_run=True)
+        self.m["registrar_historico"].assert_not_called()
+
+    def test_upload_falho_nao_grava_historico(self):
+        self.m["fazer_upload_youtube"].side_effect = RuntimeError("x")
+        with self.assertRaises(SystemExit):
+            self._run(dry_run=False)
+        self.m["registrar_historico"].assert_not_called()
+
+    def test_falha_ao_gravar_historico_nao_derruba(self):
+        self.m["registrar_historico"].side_effect = OSError("disco")
+        self._run(dry_run=False)
+        self.assertIn("histórico não foi gravado", self.out)
 
     def test_dry_run_flag_nao_faz_upload_e_loga(self):
         self._run(dry_run=True)

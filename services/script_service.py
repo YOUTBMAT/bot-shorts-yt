@@ -8,6 +8,9 @@ import httpx
 from google import genai
 from google.genai import errors, types
 
+from models.media import escrever_json_atomico
+from services import editorial
+
 
 DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
 MAX_RETRIES = 3  # tentativas por modelo
@@ -27,6 +30,9 @@ ROTEIRO_TOLERANCIA_PALAVRAS = 15
 TITULO_MAX_CARACTERES = 90
 RETRY_BACKOFF_BASE = 1.0
 RETRY_BACKOFF_JITTER = 0.5
+_RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HISTORICO_PATH = os.path.join(_RAIZ, "historico_roteiros.json")
+META_PATH = os.path.join(_RAIZ, "roteiro_meta.json")
 
 
 def _montar_prompt_roteiro() -> str:
@@ -60,10 +66,13 @@ REGRAS OBRIGATÓRIAS:
    "Esse animal desafia a ciência", "Isso realmente aconteceu".
    Evite títulos genéricos. Máximo de {TITULO_MAX_CARACTERES} caracteres.
 7. Responda ESTRITAMENTE em JSON válido, sem nenhum texto fora do JSON, com
-   as chaves "titulo" e "roteiro".
+   as chaves "titulo", "roteiro" e "alegacoes".
+8. "alegacoes" lista TODA afirmação numérica, histórica ou científica do
+   roteiro, cada uma com "texto" e "fonte" ({{"nome": ..., "url": ...}}) real
+   e verificável (URL http/https). Sem fonte confiável, não use a afirmação.
 
 Exemplo de formato (não copie o conteúdo, apenas o formato):
-{{"titulo": "O mistério do espaço em silêncio", "roteiro": "Você sabia que o espaço é totalmente silencioso? Como não existe ar para transportar ondas sonoras, mesmo as explosões mais gigantescas do universo acontecem em silêncio absoluto. Se você estivesse no meio de uma supernova, não ouviria nada! O som precisa de um meio físico, como o ar ou a água, para se propagar."}}
+{{"titulo": "O mistério do espaço em silêncio", "roteiro": "Você sabia que o espaço é totalmente silencioso? Como não existe ar para transportar ondas sonoras, mesmo as explosões mais gigantescas do universo acontecem em silêncio absoluto. Se você estivesse no meio de uma supernova, não ouviria nada! O som precisa de um meio físico, como o ar ou a água, para se propagar.", "alegacoes": [{{"texto": "O som precisa de um meio físico para se propagar", "fonte": {{"nome": "NASA", "url": "https://science.nasa.gov/"}}}}]}}
 """.strip()
 
 
@@ -155,7 +164,7 @@ def _mensagem_permanente(modelo: str, err: Exception) -> str:
     return f"Falha permanente com '{modelo}': {dica}. Detalhe: {err}"
 
 
-def _gerar_com_modelo(client, modelo: str, prompt: str) -> Tuple[str, str]:
+def _chamar_json(client, modelo: str, prompt: str) -> dict:
     resposta = client.models.generate_content(
         model=modelo,
         contents=prompt,
@@ -166,7 +175,61 @@ def _gerar_com_modelo(client, modelo: str, prompt: str) -> Tuple[str, str]:
     dados = _extrair_json(resposta.text)
     if not isinstance(dados, dict):
         raise ValueError("Não foi possível interpretar o JSON retornado.")
-    return _validar_roteiro(dados)
+    return dados
+
+
+def _prompt_revisao(titulo: str, roteiro: str, alegacoes: list) -> str:
+    lista = "\n".join(
+        f"{i}. {a['texto']} (fonte: {a['fonte_nome']} {a['fonte_url']})"
+        for i, a in enumerate(alegacoes)
+    )
+    return f"""
+Você é um verificador de fatos rigoroso. Para cada alegação do roteiro abaixo,
+classifique como "suportada" (fato amplamente aceito e coerente com a fonte
+citada) ou "duvidosa" (incerta, imprecisa, inventada ou sem respaldo).
+
+Título: {titulo}
+Roteiro: {roteiro}
+
+Alegações:
+{lista}
+
+Responda ESTRITAMENTE em JSON: {{"avaliacoes": [{{"indice": 0, "veredito": "suportada"}}]}}
+com uma entrada por alegação.
+""".strip()
+
+
+def _checar_editorial(client, modelo: str, titulo: str, roteiro: str, bruto, historico: list) -> list:
+    """Rejeita (ValueError) roteiro fraco, repetido ou com alegação sem fonte/duvidosa."""
+    alegacoes = editorial.normalizar_alegacoes(bruto)
+    motivos = editorial.problemas_qualidade(titulo, roteiro) + editorial.problemas_novidade(roteiro, historico)
+    if motivos:
+        raise ValueError("Reprovado editorialmente: " + "; ".join(motivos))
+    if not alegacoes:
+        return alegacoes
+    revisao = _chamar_json(client, modelo, _prompt_revisao(titulo, roteiro, alegacoes))
+    motivos = editorial.alegacoes_reprovadas(alegacoes, revisao)
+    if motivos:
+        raise ValueError("Reprovado na revisão: " + "; ".join(motivos))
+    return alegacoes
+
+
+def _gerar_com_modelo(client, modelo: str, prompt: str, historico: Optional[list] = None):
+    """Retorna (titulo, roteiro, alegacoes); resposta sem a chave "alegacoes" é rejeitada."""
+    dados = _chamar_json(client, modelo, prompt)
+    titulo, roteiro = _validar_roteiro(dados)
+    if "alegacoes" not in dados:
+        raise ValueError("JSON não contém a chave 'alegacoes'.")
+    alegacoes = _checar_editorial(client, modelo, titulo, roteiro, dados["alegacoes"], historico or [])
+    return titulo, roteiro, alegacoes
+
+
+def _gravar_meta(titulo: str, roteiro: str, alegacoes: list) -> None:
+    """Grava as fontes (artefato ignorado no git); o histórico é gravado só pelo bot_main após o upload."""
+    try:
+        escrever_json_atomico(META_PATH, {"titulo": titulo, "roteiro": roteiro, "fontes": alegacoes})
+    except OSError as err:
+        print(f"Aviso: não foi possível gravar as fontes: {err}")
 
 
 def gerar_roteiro_gemini() -> Tuple[str, str]:
@@ -177,15 +240,17 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
         raise RoteiroPermanenteError("GEMINI_API_KEY não definida.")
     client = genai.Client(api_key=api_key)
     prompt = _montar_prompt_roteiro()
+    historico = editorial.carregar_historico(HISTORICO_PATH)
 
     ultimo_erro: Optional[Exception] = None
     for modelo in _modelos():
         for tentativa in range(1, MAX_RETRIES + 1):
             try:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
-                resultado = _gerar_com_modelo(client, modelo, prompt)
+                titulo, roteiro, alegacoes = _gerar_com_modelo(client, modelo, prompt, historico)
                 print(f"Sucesso utilizando '{modelo}'!")
-                return resultado
+                _gravar_meta(titulo, roteiro, alegacoes)
+                return titulo, roteiro
             except Exception as err:
                 ultimo_erro = err
                 print(f"Falha com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES}): {err}")
