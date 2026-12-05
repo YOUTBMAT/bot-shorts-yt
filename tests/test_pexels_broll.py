@@ -37,6 +37,12 @@ import unittest
 import urllib.error
 from unittest import mock
 
+# O codigo imprime emojis; em Windows o stdout cp1252 levantaria UnicodeEncodeError.
+for _fluxo in (sys.stdout, sys.stderr):
+    if hasattr(_fluxo, "reconfigure"):
+        _fluxo.reconfigure(errors="replace")
+
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
@@ -1257,33 +1263,13 @@ class TestPontuarCandidatoBroll(unittest.TestCase):
 class TestLegendaAtiva(unittest.TestCase):
     def test_tile_ativo_preserva_a_sombra_composta(self):
         import numpy as np
-
-        class FakeTextClip:
-            def __init__(self, _texto, **kwargs):
-                self.w = 8
-                self.h = 8
-                self.mask = None
-                self.cor = (0, 0, 0) if kwargs.get("color") == "black" else (255, 209, 0)
-                self.fechado = False
-
-            def set_opacity(self, _opacidade):
-                return self
-
-            def get_frame(self, _tempo):
-                if self.fechado:
-                    raise RuntimeError("clip fechado")
-                return np.full((self.h, self.w, 3), self.cor, dtype=np.uint8)
-
-            def close(self):
-                self.fechado = True
-
+        # Render com Pillow (sem ImageMagick): o tile ativo inclui a sombra deslocada.
         video_service._resetar_cache_legendas()
-        with mock.patch.object(video_service, "TextClip", FakeTextClip):
-            rgb, alpha = video_service._obter_tile_palavra("teste", "ativa")
-
-        self.assertEqual(rgb.shape[:2], (8 + video_service.LEGEND_SHADOW_OFFSET[1], 8 + video_service.LEGEND_SHADOW_OFFSET[0]))
-        self.assertTrue(np.any(alpha[:, -video_service.LEGEND_SHADOW_OFFSET[0]:] > 0))
-        self.assertTrue(np.all(rgb[:, -video_service.LEGEND_SHADOW_OFFSET[0]:] == 0))
+        rgb, alpha = video_service._obter_tile_palavra("teste", "ativa")
+        self.assertEqual(rgb.shape[:2], alpha.shape[:2])
+        visiveis = rgb[alpha > 0.5]
+        self.assertTrue(np.any(visiveis.sum(axis=1) < 60), "sem pixels escuros de sombra/contorno")
+        self.assertTrue(np.any(visiveis.sum(axis=1) > 400), "sem pixels claros do texto")
 
 
 # ===========================================================================

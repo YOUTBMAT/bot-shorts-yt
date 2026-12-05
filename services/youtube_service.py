@@ -6,6 +6,7 @@ import os
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 YOUTUBE_CATEGORY_ID: str = "27"
@@ -46,6 +47,39 @@ def _salvar_estado_publicacao(estado: dict) -> None:
         ) from err
 
 
+_DICAS_HTTP = {
+    401: "credenciais inválidas ou expiradas; gere um novo YOUTUBE_TOKEN_JSON",
+    403: "permissão negada ou cota diária da API excedida; verifique o Google Cloud Console",
+    400: "requisição rejeitada pela API; verifique título, descrição e o arquivo de vídeo",
+    429: "limite de requisições excedido; tente novamente mais tarde",
+}
+
+
+def _redigir(texto: str, segredos: dict) -> str:
+    """Remove valores sensíveis do token de uma mensagem de log."""
+    for chave in ("token", "refresh_token", "client_secret", "client_id"):
+        valor = segredos.get(chave)
+        if isinstance(valor, str) and valor:
+            texto = texto.replace(valor, "***")
+    return texto
+
+
+def _mensagem_erro_upload(err: Exception, info_token: dict) -> str:
+    if isinstance(err, HttpError):
+        status = getattr(err.resp, "status", "?")
+        dica = _DICAS_HTTP.get(status, "erro da API do YouTube; consulte o código HTTP")
+        return f"❌ Upload: YouTube respondeu HTTP {status}: {dica}."
+    return _redigir(f"❌ Upload: falha ao publicar no YouTube ({type(err).__name__}: {err}).", info_token)
+
+
+def _registrar_status(estado: dict, roteiro_hash: str, status: str, video_id: str = "") -> None:
+    registro = {"status": status}
+    if video_id:
+        registro["video_id"] = video_id
+    estado["publicacoes"][roteiro_hash] = registro
+    _salvar_estado_publicacao(estado)
+
+
 def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
     """Publica o vídeo final no YouTube Shorts e retorna seu ID."""
     print("🚀 [4/4] Enviando o vídeo para o YouTube Shorts...")
@@ -61,6 +95,14 @@ def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
             )
         print(f"⏭️ Roteiro já publicado (ID: {video_id}); upload ignorado.")
         return str(video_id)
+    if isinstance(publicacao, dict) and publicacao.get("status") == "EM_ANDAMENTO":
+        aviso = (
+            f"⚠️ Upload: publicação anterior deste roteiro ficou EM_ANDAMENTO (hash {roteiro_hash[:12]}). "
+            "O vídeo pode já estar no YouTube; não republicando. Verifique o canal e reconcilie "
+            f"manualmente {ESTADO_PUBLICACAO_PATH} (PUBLICADO com video_id, ou remova a entrada)."
+        )
+        print(aviso)
+        raise RuntimeError(aviso)
 
     if not os.path.isfile(caminho_video):
         raise RuntimeError(f"❌ Upload: arquivo de vídeo não encontrado: {caminho_video}")
@@ -76,6 +118,7 @@ def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
     except json.JSONDecodeError as err:
         raise RuntimeError(f"❌ Upload: YOUTUBE_TOKEN_JSON não é um JSON válido ({err}).") from err
 
+    _registrar_status(estado, roteiro_hash, "EM_ANDAMENTO")
     try:
         credentials = Credentials.from_authorized_user_info(info_token)
         youtube = build("youtube", "v3", credentials=credentials)
@@ -98,12 +141,18 @@ def fazer_upload_youtube(caminho_video: str, titulo: str, roteiro: str) -> str:
         resposta = request.execute()
         video_id = resposta["id"]
     except Exception as err:
-        raise RuntimeError(f"❌ Upload: falha ao publicar no YouTube ({err}).") from err
+        mensagem = _mensagem_erro_upload(err, info_token)
+        if not isinstance(err, HttpError):
+            # Timeout/conexão: o vídeo pode ter subido. Mantém EM_ANDAMENTO para
+            # bloquear republicação até reconciliação manual com o canal.
+            mensagem += " Resultado do upload AMBÍGUO: estado mantido EM_ANDAMENTO; confira o canal antes de rodar de novo."
+            raise RuntimeError(mensagem) from None
+        try:
+            _registrar_status(estado, roteiro_hash, "FALHA")
+        except RuntimeError as err_estado:
+            mensagem += f" Além disso: {err_estado}"
+        raise RuntimeError(mensagem) from None
 
     print(f"✅ Sucesso! Vídeo publicado com o ID: {video_id}")
-    estado["publicacoes"][roteiro_hash] = {
-        "status": "PUBLICADO",
-        "video_id": video_id,
-    }
-    _salvar_estado_publicacao(estado)
+    _registrar_status(estado, roteiro_hash, "PUBLICADO", video_id)
     return video_id

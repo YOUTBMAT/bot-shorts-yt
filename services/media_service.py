@@ -845,6 +845,7 @@ class PexelsMediaProvider(MediaProvider):
         # fallback genérico já composto em inglês, nunca uma palavra crua.
         if not queries:
             _adicionar_todas(PEXELS_QUERIES_FALLBACK_GENERICAS)
+            print(f"   [FALLBACK GENERICO] nenhuma query especifica; usando {queries}")
 
         return queries
 

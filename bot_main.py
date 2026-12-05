@@ -1,6 +1,8 @@
 """Orquestração do pipeline automático de publicação de YouTube Shorts."""
 
+import argparse
 import asyncio
+import hashlib
 import os
 import sys
 import time
@@ -65,8 +67,18 @@ def _log_tempos(tempos: Dict[str, float]) -> None:
     print(f"{rotulo_ram} {'.' * pontos} {_ram_aproximada_mb():.0f} MB")
 
 
-def main() -> None:
-    """Executa em sequência roteiro, TTS, renderização e publicação."""
+def _dry_run_ativo(dry_run: Optional[bool]) -> bool:
+    if dry_run is not None:
+        return dry_run
+    return os.environ.get("DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+
+
+def main(dry_run: Optional[bool] = None) -> None:
+    """Executa em sequência roteiro, TTS, renderização e publicação.
+
+    Em dry-run (dry_run=True ou DRY_RUN=1) para após validar o vídeo, sem upload nem estado.
+    """
+    dry_run = _dry_run_ativo(dry_run)
     inicio_total = time.perf_counter()
     tempos: Dict[str, float] = {}
     media_manager = None
@@ -88,7 +100,14 @@ def main() -> None:
         if not validar_video_final(video_path):
             print("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
             sys.exit(1)
-        _rodar_etapa("🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro)
+        if dry_run:
+            roteiro_hash = hashlib.sha256(roteiro.encode("utf-8")).hexdigest()
+            print(
+                f"🧪 DRY-RUN: upload ignorado.\n  vídeo: {os.path.abspath(video_path)}\n"
+                f"  título: {titulo}\n  hash do roteiro: {roteiro_hash}\n  caracteres do roteiro: {len(roteiro)}"
+            )
+        else:
+            _rodar_etapa("🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro)
     except Exception as err:
         print(f"\n{err}")
         tempos["🏁 Total (com erro)"] = time.perf_counter() - inicio_total
@@ -105,4 +124,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    _parser = argparse.ArgumentParser(description=__doc__)
+    _parser.add_argument("--dry-run", action="store_true", help="roda até validar o vídeo, sem upload")
+    main(dry_run=True if _parser.parse_args().dry_run else None)

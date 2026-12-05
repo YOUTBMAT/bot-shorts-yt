@@ -4,12 +4,13 @@ import random
 import time
 from typing import Optional, Tuple
 
+import httpx
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 
-MODEL_PRIORITY = ["gemini-3.6-flash"]
-MAX_RETRIES = 2
+DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+MAX_RETRIES = 3  # tentativas por modelo
 TEMAS_ROTEIRO = [
     "Mistérios do Oceano",
     "Curiosidades do Espaço",
@@ -117,50 +118,87 @@ def _validar_roteiro(dados: dict) -> Tuple[str, str]:
     return titulo, roteiro
 
 
+class RoteiroPermanenteError(RuntimeError):
+    """Erro de configuração/credencial: repetir ou trocar de modelo não resolve."""
+
+
+def _modelos() -> list:
+    """Modelos em ordem de prioridade (env GEMINI_MODELS, separada por vírgula)."""
+    bruto = os.environ.get("GEMINI_MODELS", "")
+    modelos = [m.strip() for m in bruto.split(",") if m.strip()]
+    return modelos or list(DEFAULT_MODELS)
+
+
+def _classificar_erro(err: Exception) -> str:
+    """Retorna 'transitorio', 'modelo' (pular modelo) ou 'permanente'."""
+    if isinstance(err, errors.APIError):
+        codigo = err.code
+        if codigo in (408, 429) or (isinstance(codigo, int) and codigo >= 500):
+            return "transitorio"
+        if codigo == 404:
+            return "modelo"
+        return "permanente"
+    if isinstance(err, (ValueError, TimeoutError, ConnectionError, httpx.TransportError)):
+        # ValueError = resposta vazia/JSON/roteiro inválido: nova amostra pode resolver.
+        return "transitorio"
+    return "permanente"
+
+
+def _mensagem_permanente(modelo: str, err: Exception) -> str:
+    codigo = getattr(err, "code", None)
+    if codigo in (401, 403):
+        dica = "verifique GEMINI_API_KEY (inválida, sem permissão ou expirada)"
+    elif codigo == 400:
+        dica = "requisição/configuração inválida (400); verifique GEMINI_MODELS e a chave"
+    else:
+        dica = "erro não recuperável"
+    return f"Falha permanente com '{modelo}': {dica}. Detalhe: {err}"
+
+
+def _gerar_com_modelo(client, modelo: str, prompt: str) -> Tuple[str, str]:
+    resposta = client.models.generate_content(
+        model=modelo,
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    if not resposta or not resposta.text:
+        raise ValueError("Resposta vazia do modelo.")
+    dados = _extrair_json(resposta.text)
+    if not isinstance(dados, dict):
+        raise ValueError("Não foi possível interpretar o JSON retornado.")
+    return _validar_roteiro(dados)
+
+
 def gerar_roteiro_gemini() -> Tuple[str, str]:
-    """Gera um roteiro inédito usando o Gemini, com fallback entre modelos."""
-    print("🧠 [1/4] Gerando roteiro inédito com o Gemini...")
+    """Gera um roteiro com o Gemini: retry com backoff por modelo e fallback entre modelos."""
+    print("[1/4] Gerando roteiro inédito com o Gemini...")
     api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RoteiroPermanenteError("GEMINI_API_KEY não definida.")
     client = genai.Client(api_key=api_key)
     prompt = _montar_prompt_roteiro()
 
     ultimo_erro: Optional[Exception] = None
-    tentativas = [
-        (modelo, tentativa)
-        for modelo in MODEL_PRIORITY
-        for tentativa in range(1, MAX_RETRIES + 1)
-    ]
-
-    for indice, (modelo, tentativa) in enumerate(tentativas, start=1):
-        try:
-            print(f"🔄 Tentando gerar com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
-            resposta = client.models.generate_content(
-                model=modelo,
-                contents=prompt,
-                config=types.GenerateContentConfig(response_mime_type="application/json"),
-            )
-
-            if not resposta or not resposta.text:
-                raise ValueError("Resposta vazia do modelo.")
-
-            dados = _extrair_json(resposta.text)
-            if dados is None:
-                raise ValueError("Não foi possível interpretar o JSON retornado.")
-
-            titulo, roteiro = _validar_roteiro(dados)
-            print(f"✅ Sucesso utilizando '{modelo}'!")
-            return titulo, roteiro
-
-        except Exception as err:
-            ultimo_erro = err
-            print(f"⚠️ Falha com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES}): {err}")
-
-            if indice < len(tentativas):
-                espera = RETRY_BACKOFF_BASE * (2 ** (indice - 1))
+    for modelo in _modelos():
+        for tentativa in range(1, MAX_RETRIES + 1):
+            try:
+                print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
+                resultado = _gerar_com_modelo(client, modelo, prompt)
+                print(f"Sucesso utilizando '{modelo}'!")
+                return resultado
+            except Exception as err:
+                ultimo_erro = err
+                print(f"Falha com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES}): {err}")
+                tipo = _classificar_erro(err)
+                if tipo == "permanente":
+                    raise RoteiroPermanenteError(_mensagem_permanente(modelo, err)) from err
+                if tipo == "modelo" or tentativa == MAX_RETRIES:
+                    break
+                espera = RETRY_BACKOFF_BASE * (2 ** (tentativa - 1))
                 espera += random.uniform(0, RETRY_BACKOFF_JITTER)
-                print(f"⏳ Tentativa {indice + 1} em {espera:.1f} segundos...")
+                print(f"Nova tentativa em {espera:.1f} segundos...")
                 time.sleep(espera)
 
-    raise Exception(
-        f"Não foi possível gerar o roteiro com nenhum dos modelos disponíveis. Último erro: {ultimo_erro}"
+    raise RuntimeError(
+        f"Não foi possível gerar o roteiro com nenhum dos modelos {_modelos()}. Último erro: {ultimo_erro}"
     )

@@ -2,6 +2,11 @@ name: Publicar Shorts Diario
 
 on:
   workflow_dispatch: # Permite rodar manualmente
+    inputs:
+      dry_run:
+        description: 'Simular sem publicar'
+        type: boolean
+        default: false
   schedule:
     - cron: '0 18 * * *' # Executa diariamente às 15:00 no horário de Brasília (18:00 UTC)
 
@@ -25,13 +30,10 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 4. Instalar ImageMagick, Fontes e Corrigir Policy
+      - name: 4. Instalar fontes
         run: |
           sudo apt-get update
-          sudo apt-get install -y imagemagick fonts-dejavu ttf-mscorefonts-installer
-          # Libera permissoes de leitura e escrita para texto no ImageMagick
-          sudo sed -i 's/<policy domain="coder" rights="none" pattern="PDF" \/>/<policy domain="coder" rights="read | write" pattern="PDF" \/>/g' /etc/ImageMagick-6/policy.xml || true
-          sudo sed -i 's/rights="none" pattern="@\*"/rights="read | write" pattern="@\*"/g' /etc/ImageMagick-6/policy.xml || true
+          sudo apt-get install -y fonts-dejavu
 
       - name: 5. Cache do modelo de transcricao (faster-whisper)
         uses: actions/cache@v4
@@ -75,21 +77,17 @@ jobs:
       - name: 9. Executar o Bot Automatico
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          # Opcional: sem essa secret configurada, este provedor simplesmente
-          # nao entra na fila de TTS -- ver _provedores_tts_configurados().
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          # Fallback legado: continua funcionando exatamente como antes.
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           # Opcional: sem essa secret configurada, o bot funciona
           # normalmente usando so a biblioteca local (assets/videos/)
           # como antes -- ver _criar_media_manager() em bot_main.py.
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-          GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           python bot_main.py
 
       - name: 10. Persistir estado de publicação
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

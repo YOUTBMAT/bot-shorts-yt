@@ -9,3 +9,4 @@ media_history.json
 narracao.mp3
 video_final.mp4
 debug_render/
+.venv/
