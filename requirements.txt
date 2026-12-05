@@ -2,7 +2,7 @@
 # 0.x e 1.x/2.x). Usamos client.models.generate_content + types.GenerateContentConfig,
 # API estável a partir da 1.0. Teto <3.0.0 bloqueia uma futura major que possa
 # renomear/alterar essa interface sem aviso.
-google-genai>=1.0.0,<3.0.0
+google-genai>=3.6.1,<4.0.0
 
 # edge-tts: síntese de voz via Microsoft Edge TTS.
 edge-tts
