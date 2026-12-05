@@ -18,6 +18,7 @@ class BotMainTest(unittest.TestCase):
             "validar_video_final": mock.patch.object(bot_main, "validar_video_final", return_value=True),
             "registrar_historico": mock.patch.object(bot_main, "registrar_historico"),
             "fazer_upload_youtube": mock.patch.object(bot_main, "fazer_upload_youtube", return_value="id1"),
+            "registrar_execucao": mock.patch.object(bot_main, "registrar_execucao"),
         }
         self.m = {k: p.start() for k, p in patches.items()}
         self.addCleanup(mock.patch.stopall)
