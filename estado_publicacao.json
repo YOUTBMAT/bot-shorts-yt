@@ -103,6 +103,52 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "6acc99fc3e70361d2374b27acf5aaf450256d591bd340f03c8b2cef3b4dacd80": {
+      "status": "PUBLICADO",
+      "video_id": "_E-SCgF3LYI",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "37669693",
+          "url": "https://www.pexels.com/video/scenic-waterfall-in-lush-forest-setting-37669693/",
+          "autor": "Kunal Lakhotia",
+          "autor_url": "https://www.pexels.com/@kunal-lakhotia-781256899",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7465805",
+          "url": "https://www.pexels.com/video/close-up-video-of-water-droplets-7465805/",
+          "autor": "PJ Joshi",
+          "autor_url": "https://www.pexels.com/@pj-joshi-40702835",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "10397418",
+          "url": "https://www.pexels.com/video/close-up-on-spider-on-net-10397418/",
+          "autor": "CESAR A RAMIREZ VALLEJO TRAPHITHO",
+          "autor_url": "https://www.pexels.com/@traphitho",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "28435505",
+          "url": "https://www.pexels.com/video/beautiful-plant-dancing-in-the-rain-28435505/",
+          "autor": "Sanat Anghan",
+          "autor_url": "https://www.pexels.com/@sanat-anghan-25736600",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "10800300",
+          "url": "https://www.pexels.com/video/fish-swimming-under-water-10800300/",
+          "autor": "Smi Pramod",
+          "autor_url": "https://www.pexels.com/@smi-pramod-160659192",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
