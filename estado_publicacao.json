@@ -195,6 +195,52 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "3ee2b719907eca9ed0fc4457a3553534afe456603386a8ff60c146d7062ce841": {
+      "status": "PUBLICADO",
+      "video_id": "TxQbuqS8jwc",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "29635453",
+          "url": "https://www.pexels.com/video/modern-suburban-house-exterior-with-car-29635453/",
+          "autor": "dp singh Bhullar",
+          "autor_url": "https://www.pexels.com/@dpsinghbhullar",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "34823847",
+          "url": "https://www.pexels.com/video/aerial-view-of-modern-suburban-houses-34823847/",
+          "autor": "Nilzo Farías",
+          "autor_url": "https://www.pexels.com/@nilzo-farias-421916012",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "40913588",
+          "url": "https://www.pexels.com/video/aerial-view-of-residential-area-in-black-and-white-40913588/",
+          "autor": "Altaf Shah",
+          "autor_url": "https://www.pexels.com/@altaf-shah-3143825",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "5200011",
+          "url": "https://www.pexels.com/video/students-on-a-break-5200011/",
+          "autor": "Max Fischer",
+          "autor_url": "https://www.pexels.com/@max-fischer",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "34823847",
+          "url": "https://www.pexels.com/video/aerial-view-of-modern-suburban-houses-34823847/",
+          "autor": "Nilzo Farías",
+          "autor_url": "https://www.pexels.com/@nilzo-farias-421916012",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
