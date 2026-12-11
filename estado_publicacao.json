@@ -241,6 +241,40 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "0e7cba9f060a0a2eb765ec38b67a9fe130b936ac6171220afb8b974757a51486": {
+      "status": "PUBLICADO",
+      "video_id": "ly8TuOCTXvI",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "7318092",
+          "url": "https://www.pexels.com/video/shot-of-a-school-of-fish-underwater-7318092/",
+          "autor": "Pavel Danilyuk",
+          "autor_url": "https://www.pexels.com/@pavel-danilyuk",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7318087",
+          "url": "https://www.pexels.com/video/ocean-surface-7318087/",
+          "autor": "Pavel Danilyuk",
+          "autor_url": "https://www.pexels.com/@pavel-danilyuk",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "11138643",
+          "url": "https://www.pexels.com/video/sea-life-on-sea-bottom-11138643/",
+          "autor": "Adrien JACTA",
+          "autor_url": "https://www.pexels.com/@adrien-jacta-2550885",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "local",
+          "caminho": "fundo.mp4"
+        }
+      ]
     }
   },
   "versao": 1
