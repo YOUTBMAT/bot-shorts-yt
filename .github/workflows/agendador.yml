@@ -150,7 +150,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-python-3.14-pexels-${{ hashFiles('requirements.txt', 'constraints.txt') }}-
 
-      - name: 9. Executar o Bot Automatico
+      - name: 9. Preflight antes de gerar o video
+        if: ${{ !inputs.dry_run }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: python bot_main.py --check
+
+      - name: 10. Executar o Bot Automatico
         timeout-minutes: 30
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -165,13 +173,13 @@ jobs:
         run: |
           python bot_main.py
 
-      - name: 10. Persistir estado de publicação
+      - name: 11. Persistir estado de publicação
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          for path in media_history.json estado_publicacao.json historico_roteiros.json metricas.json; do
+          for path in media_history.json media_history.json.bak estado_publicacao.json estado_publicacao.json.bak historico_roteiros.json historico_roteiros.json.bak metricas.json metricas.json.bak; do
             if [ -e "$path" ]; then
               git add -A -f -- "$path"
             elif git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
@@ -179,14 +187,14 @@ jobs:
             fi
           done
 
-          if ! git diff --cached --quiet -- media_history.json estado_publicacao.json historico_roteiros.json metricas.json; then
+          if ! git diff --cached --quiet -- media_history.json media_history.json.bak estado_publicacao.json estado_publicacao.json.bak historico_roteiros.json historico_roteiros.json.bak metricas.json metricas.json.bak; then
             git commit -m "Persist bot publication state"
             git push
           else
             echo "Nenhuma mudança nos arquivos de estado."
           fi
 
-      - name: 11. Anexar resumo da execução
+      - name: 12. Anexar resumo da execução
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
