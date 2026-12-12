@@ -134,14 +134,9 @@ Gerar 5 hooks candidatos, pedir ao modelo uma nota 1–10 por critérios (curios
 
 - **Origem:** ideia nova (inspirada no `planner` do aaurelions) · **Esf.** P · **Imp.** M · **Dep.** Não
 
-#### A4. Dedupe semântico além do hash [~]
+#### A4. Dedupe semântico além do hash [✓]
 
-O hash SHA-256 só detecta roteiro **idêntico**. Acrescentar:
-
-1. **Lista de temas recentes no prompt** ("não repita: …"), como szsupun faz com `used_prompts.json`; injetar os últimos 30 temas normalizados.
-2. O código já rejeita similaridade por Jaccard de palavras com limiar 0,6. Não substituir esse critério nem mudar o limiar sem medir o impacto nos dados de `historico_roteiros.json`; um critério complementar só deve ser considerado se agregar valor sem alterar esse comportamento.
-
-Stdlib apenas (`unicodedata`, `re`, conjuntos).
+O hash SHA-256 só detecta roteiro **idêntico**. O prompt agora recebe os títulos dos últimos 30 roteiros registrados como contexto para variar os assuntos. A validação Jaccard existente permanece em 0,6; nenhum segundo critério foi adicionado, pois isso exigiria calibração com o histórico.
 
 - **Origem:** szsupun · **Esf.** P · **Imp.** M–A · **Dep.** Não
 
@@ -484,7 +479,7 @@ Flags sugeridas (todas opcionais; combine com H6):
 ## 4. Roadmap sugerido
 
 ### Fase 0 — Ganhos rápidos (1–2 dias)
-Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`), J1 (redação de segredos) e H8 (webhook opcional) foram concluídos. H9 oferece preflight local; consulta de cota permanece manual no Google Cloud Console. A4, F1 e E3 seguem para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
+Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`), J1 (redação de segredos), H8 (webhook opcional), H9 (preflight, exceto consulta de cota) e A4 (temas recentes no prompt) foram concluídos. F1 e E3 seguem para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
 
 ### Fase 1 — Fundação de dados (≈ 1 semana)
 `A1` (roteiro por cena) · `G1` (checkpoints) · `G2` (regeneração) · `B3` (TTS por cena + cache) · `G7` (interfaces) · `I3` (testes de contrato) · `H5` (verificar LFS) · `H4` (caches)
