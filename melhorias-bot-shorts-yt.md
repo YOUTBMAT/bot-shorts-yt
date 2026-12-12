@@ -368,7 +368,7 @@ O orquestrador (`bot_main.py`) passa a ser uma lista de estágios com contrato `
 | H5 [~] | **Banda do Git LFS** | `fundo.mp4` está em LFS; `musica.mp3` é arquivo comum do Git (`docs/ASSETS.md`). O workflow já faz cache dos objetos LFS; uso mensal só pode ser verificado em Settings → Billing. | ideia nova | P | M–A |
 | H6 [—] | **Inputs extras no `workflow_dispatch`** | `topic` (tema fixo), `runs` (quantidade), `privacy`, `publish_at`, `stage` (rodar só até X). Espelha as flags do SaarD00 (`--topic`, `--runs`, `--privacy`). | SaarD00 | P | M |
 | H7 [—] | **`repository_dispatch`** | Permite disparar o workflow de fora (n8n, script, celular) com payload `{topic, privacy}`. É a alternativa leve ao REST/MCP do gyori, sem servidor. | gyori | P | B–M |
-| H8 [~] | **Notificação de sucesso e falha** | Webhook (Telegram/Discord) com link do vídeo, título, duração e resumo de cota. Hoje só há alerta de falha por issue. Via `requests`. | ideia nova | P | M |
+| H8 [✓] | **Notificação de sucesso e falha** | Webhook opcional `SHORTS_WEBHOOK_URL` com payload JSON compatível com Discord; informa título, link do vídeo ou etapa/categoria de falha e duração. Não envia durante `--dry-run`; falhas de webhook só geram aviso. | ideia nova | P | M |
 | H9 [—] | **Preflight `--check`** | SaarD00 verifica ffmpeg, chaves e assets sem gerar nada. No seu caso, adicione: fontes DejaVu presentes, `YOUTUBE_TOKEN_JSON` válido (tentar *refresh* e checar `invalid_grant` **antes** de gastar Gemini/TTS), escopos do token, espaço em disco, cota restante. Rodar como primeiro passo do job `publicar`. | SaarD00 | M | A |
 | H10 [~] | **Artefato do vídeo em falha** | SaarD00 mantém o MP4 mesmo quando o upload falha. Garanta `if: always()` no upload do artifact `run-summary` com o `video_final.mp4` (retenção curta para não estourar armazenamento). | SaarD00 | P | M |
 | H11 [—] | **Job de reconciliação manual** | `workflow_dispatch` com `hash` e `acao` (`marcar_publicado:<id>` / `liberar`) que edita o estado e faz commit; automatiza os passos 2–4 do `OPERACAO.md` sem mexer em JSON na mão. Complementa F5. | ideia nova | P–M | M |
@@ -484,7 +484,7 @@ Flags sugeridas (todas opcionais; combine com H6):
 ## 4. Roadmap sugerido
 
 ### Fase 0 — Ganhos rápidos (1–2 dias)
-Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`) e J1 (redação de segredos) foram concluídos. H8, H9, A4, F1 e E3 seguem para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
+Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`), J1 (redação de segredos) e H8 (webhook opcional) foram concluídos. H9, A4, F1 e E3 seguem para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
 
 ### Fase 1 — Fundação de dados (≈ 1 semana)
 `A1` (roteiro por cena) · `G1` (checkpoints) · `G2` (regeneração) · `B3` (TTS por cena + cache) · `G7` (interfaces) · `I3` (testes de contrato) · `H5` (verificar LFS) · `H4` (caches)

@@ -33,10 +33,11 @@ Opcionais:
 - `TTS_VOICE`: voz do Edge TTS. Padrão `pt-BR-AntonioNeural`.
 - `TTS_VOICES_FALLBACK`: vozes Edge TTS reserva, separadas por vírgula. Padrão `pt-BR-FranciscaNeural`; valor vazio desativa a reserva.
 - `DRY_RUN`: `1`, `true` ou `yes` para não publicar.
+- `SHORTS_WEBHOOK_URL`: opcional; webhook compatível com payload JSON `content` (por exemplo, Discord) para avisos de sucesso/falha. Não envia durante `--dry-run`; falhas de notificação são avisadas no log sem interromper o pipeline.
 
 O arquivo `.env.example` é um modelo de referência, não é carregado automaticamente pelo código. Configure as variáveis no ambiente do processo ou nos secrets/variables do GitHub Actions; nunca preencha nem versione credenciais.
 
-No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY`).
+No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY` e, opcionalmente, `SHORTS_WEBHOOK_URL`).
 
 ## Gerar o token OAuth
 1. No Google Cloud, crie um projeto, ative a YouTube Data API v3 e crie um OAuth client do tipo "Desktop app".

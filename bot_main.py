@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from services.media_service import _criar_media_manager
 from services.metricas import METRICAS_PATH, registrar_execucao
 from services.editorial import registrar_historico
+from services.notificacao_service import notificar_resultado
 from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini, ultimas_tentativas
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
@@ -214,6 +215,8 @@ def main(dry_run: Optional[bool] = None) -> None:
     tempos: Dict[str, float] = {}
     media_manager = None
     resultado = "falha"
+    titulo: Optional[str] = None
+    video_id: Optional[str] = None
     _diagnostico.clear()
 
     try:
@@ -241,7 +244,7 @@ def main(dry_run: Optional[bool] = None) -> None:
                 f"  título: {titulo}\n  hash do roteiro: {roteiro_hash}\n  caracteres do roteiro: {len(roteiro)}"
             )
         else:
-            _rodar_etapa(
+            video_id = _rodar_etapa(
                 "🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro,
                 midias=media_manager.proveniencia(media_manager.usados_nesta_execucao),
             )
@@ -256,9 +259,12 @@ def main(dry_run: Optional[bool] = None) -> None:
         _log_tempos(tempos)
         resultado = "dry-run" if dry_run else "sucesso"
     finally:
-        _registrar_metricas(
-            _gravar_resumo(resultado, dry_run, time.perf_counter() - inicio_total, _usou_fallback_local(media_manager))
+        resumo = _gravar_resumo(
+            resultado, dry_run, time.perf_counter() - inicio_total, _usou_fallback_local(media_manager)
         )
+        _registrar_metricas(resumo)
+        if not dry_run:
+            notificar_resultado(resumo, titulo, video_id)
         if os.path.exists(NARRACAO_PATH):
             os.remove(NARRACAO_PATH)
         if media_manager is not None:
