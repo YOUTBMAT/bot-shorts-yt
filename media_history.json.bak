@@ -1,0 +1,32 @@
+{
+  "versao": 1,
+  "itens": [
+    "cache/pexels/40913588.mp4",
+    "cache/pexels/5200011.mp4",
+    "cache/pexels/34823847.mp4",
+    "cache/pexels/7318092.mp4",
+    "cache/pexels/7318087.mp4",
+    "cache/pexels/11138643.mp4",
+    "fundo.mp4",
+    "cache/pexels/40457199.mp4",
+    "cache/pexels/28435505.mp4",
+    "cache/pexels/7465805.mp4"
+  ],
+  "fallbacks": [
+    {
+      "trecho": "ameaçado, o sapo peludo contrae os músculos das patas e fratura intencionalmente as pontas dos seus dedos. Os ossos queb",
+      "motivo": "sem candidato relevante; fundo neutro",
+      "em": 1796486053.8958974
+    },
+    {
+      "trecho": "rasgam a própria pele e saem para fora, criando garras afiadas idênticas as do overine. Depois do perigo passar,",
+      "motivo": "sem candidato relevante; fundo neutro",
+      "em": 1796486055.9764013
+    },
+    {
+      "trecho": "o tecido se regenera. A natureza é genuinamente assustadora.",
+      "motivo": "sem candidato relevante; fundo neutro",
+      "em": 1796486056.6205816
+    }
+  ]
+}
