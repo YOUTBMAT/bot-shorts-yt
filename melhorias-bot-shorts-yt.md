@@ -348,7 +348,7 @@ O orquestrador (`bot_main.py`) passa a ser uma lista de estágios com contrato `
 | ID | Melhoria | Detalhe | Origem | Esf. | Imp. | Dep. |
 |---|---|---|---|---|---|---|
 | G2 [—] | **Regeneração granular** | Flags `--regenerate-voice`, `--regenerate-media`, `--regenerate-captions`, `--regenerate-video` operando sobre um `run_id` (depende de G1). aaurelions tem `-rv`, `-rb`, `-rm`, `-rw`, `-rw0…`. Em `--dry-run` serve para iterar o visual sem custo. | aaurelions | M | M–A | Não |
-| G3 [~] | **Escrita atômica e versionada dos JSONs** | Os JSONs de estado/histórico/métricas já usam arquivo temporário + `os.replace`, validação, versão (`versao`) e poda em históricos. Falta o *backup* `.bak` do último estado válido; limitar a mudança a isso. | ideia nova | P | A | Não |
+| G3 [✓] | **Escrita atômica e versionada dos JSONs** | Os JSONs de estado/histórico/métricas usam arquivo temporário + `os.replace`, validação e versão (`versao`); históricos têm poda. Escritas agora preservam a versão JSON válida anterior em `.bak`. | ideia nova | P | A | Não |
 | G4 [—] | **Branch dedicada ao estado** | O job `publicar` faz commit dos 4 JSONs em `main` a cada execução (ruído no histórico e risco de conflito de push). Alternativa: branch órfã `bot-state` só com esses arquivos; o workflow faz checkout dela. Compare com a opção SQLite do aaurelions: um `.sqlite` binário no git é pior para diff/merge; se quiser SQLite, use `actions/cache` ou *release asset*. | aaurelions (SQLite), ideia nova | M | M | Não (`sqlite3` é stdlib) |
 | G5 [—] | **Reorganizar a raiz** | `state/` (JSONs de estado), `assets/` (`fundo.mp4`, `musica.mp3`, `music/`), `config/`. Adicionar `.codegraph/` ao `.gitignore` se for artefato de ferramenta. Mantenha caminhos configuráveis por env para não quebrar o workflow. | SaarD00 (`assets/`) | M | B–M | Não |
 | G6 [~] | **Log estruturado com `run_id`** | `logging` da stdlib com formatter JSON-lines (campos: `run_id`, `etapa`, `nivel`, `duracao_ms`), mais saída legível no console. aaurelions usa `rich` + log em banco; `rich` seria dependência nova só por estética, **não justificada**. | aaurelions | P | M | Não |
@@ -484,7 +484,7 @@ Flags sugeridas (todas opcionais; combine com H6):
 ## 4. Roadmap sugerido
 
 ### Fase 0 — Ganhos rápidos (1–2 dias)
-Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos; G3, J1, H8, H9, A4, F1 e E3 aguardam `GEMINI_API_KEY` para o `--dry-run` obrigatório. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
+Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 foi concluído com backup `.bak`. J1, H8, H9, A4, F1 e E3 aguardam sua validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
 
 ### Fase 1 — Fundação de dados (≈ 1 semana)
 `A1` (roteiro por cena) · `G1` (checkpoints) · `G2` (regeneração) · `B3` (TTS por cena + cache) · `G7` (interfaces) · `I3` (testes de contrato) · `H5` (verificar LFS) · `H4` (caches)
@@ -528,7 +528,7 @@ Itens que **podem já existir** — confirme antes de gastar tempo:
 - [x] TTS: Edge TTS é o único provedor; as vozes de reserva também usam Edge TTS.
 - [x] `fundo.mp4` tem ~218 MB e está em LFS; `musica.mp3` tem ~6 MB e é Git comum. O workflow cacheia objetos LFS; uso mensal precisa ser consultado em Settings → Billing.
 - [x] O redator não trata explicitamente `?key=` nem cabeçalhos Authorization; só mascara tokens longos e campos conhecidos do token OAuth.
-- [x] Os JSONs usam escrita atômica e versão `versao`; não têm backup `.bak`.
+- [x] Os JSONs usam escrita atômica e versão `versao`; desde G3, cada gravação preserva a versão JSON válida anterior em `.bak`.
 - [x] `.env.example` existe na raiz desde a Fase 0.
 
 ---
