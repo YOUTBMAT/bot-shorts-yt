@@ -85,6 +85,12 @@ class EstadoPublicacaoTest(unittest.TestCase):
         self.assertNotIn(chave, mensagem)
         self.assertNotIn(token, mensagem)
 
+    def test_metadados_invalidos_nao_iniciam_upload(self):
+        with self.assertRaisesRegex(ValueError, "máximo 100"):
+            yt.fazer_upload_youtube(self.video, "t" * 101, "r")
+        self.assertFalse(os.path.exists(self.estado))
+        self.execute.assert_not_called()
+
     def test_em_andamento_nao_republica(self):
         with open(self.estado, "w", encoding="utf-8") as f:
             json.dump({"publicacoes": {self._hash("r"): {"status": "EM_ANDAMENTO"}}}, f)

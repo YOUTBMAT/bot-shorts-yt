@@ -275,9 +275,9 @@ gyori destaca o **item ativo** da legenda com cor de fundo configurável (`capti
 
 ### F. Metadados e upload (`services/youtube_service.py`)
 
-#### F1. Metadados por schema, com limites validados [~]
+#### F1. Metadados por schema, com limites validados [✓]
 
-szsupun mostra uma armadilha: o prompt manda "sem apóstrofos" e "exatamente 40 palavras-chave" para contornar JSON quebrado. Com saída estruturada (A1) isso some. Valide **antes** do upload: título ≤ 100 caracteres, descrição ≤ 5000 bytes, soma das tags ≤ 500 caracteres. Hashtags: poucas e relevantes (3–5) funcionam melhor que 15+; trate a regra do szsupun (15+ hashtags, 40 keywords) como referência de *formato*, não de *quantidade*.
+Antes de registrar o upload como `EM_ANDAMENTO`, valide título ≤ 100 caracteres, descrição ≤ 5000 bytes UTF-8 e soma das tags ≤ 500 caracteres. Créditos Pexels são cortados respeitando bytes UTF-8. O template atual mantém cinco hashtags; não se adotou a quantidade de 15+ hashtags/40 keywords do szsupun.
 
 - **Origem:** szsupun · **Esf.** P · **Imp.** M · **Dep.** Não
 
@@ -479,7 +479,7 @@ Flags sugeridas (todas opcionais; combine com H6):
 ## 4. Roadmap sugerido
 
 ### Fase 0 — Ganhos rápidos (1–2 dias)
-Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`), J1 (redação de segredos), H8 (webhook opcional), H9 (preflight, exceto consulta de cota) e A4 (temas recentes no prompt) foram concluídos. F1 e E3 seguem para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
+Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`), J1 (redação de segredos), H8 (webhook opcional), H9 (preflight, exceto consulta de cota), A4 (temas recentes no prompt) e F1 (limites de metadados) foram concluídos. E3 segue para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
 
 ### Fase 1 — Fundação de dados (≈ 1 semana)
 `A1` (roteiro por cena) · `G1` (checkpoints) · `G2` (regeneração) · `B3` (TTS por cena + cache) · `G7` (interfaces) · `I3` (testes de contrato) · `H5` (verificar LFS) · `H4` (caches)

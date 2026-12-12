@@ -110,21 +110,43 @@ def _autores_pexels(midias: Optional[list]) -> list[str]:
 
 def montar_creditos_pexels(midias: Optional[list], limite: int) -> str:
     """Bloco de créditos Pexels (um autor por linha, sem repetir). Vazio sem mídia Pexels.
-    Corta autores do fim se o bloco passar de `limite` caracteres; o link fica sempre."""
+    Corta autores do fim se o bloco passar de `limite` bytes UTF-8; o link fica sempre."""
     if not any(isinstance(m, dict) and m.get("fonte") == "Pexels" for m in midias or []):
         return ""
     linhas = [f"Vídeos: {autor} (Pexels)" for autor in _autores_pexels(midias)]
-    while linhas and len("\n".join([*linhas, PEXELS_CREDITO_LINK])) > limite:
+    while linhas and len("\n".join([*linhas, PEXELS_CREDITO_LINK]).encode("utf-8")) > limite:
         linhas.pop()
-    if len(PEXELS_CREDITO_LINK) > limite:
+    if len(PEXELS_CREDITO_LINK.encode("utf-8")) > limite:
         return ""
     return "\n".join([*linhas, PEXELS_CREDITO_LINK])
 
 
 def montar_descricao(roteiro: str, midias: Optional[list]) -> str:
     base = YOUTUBE_DESCRICAO_TEMPLATE.format(roteiro=roteiro)
-    creditos = montar_creditos_pexels(midias, YOUTUBE_DESCRICAO_MAX - len(base) - len("\n\n"))
+    bytes_base = len(base.encode("utf-8"))
+    creditos = montar_creditos_pexels(
+        midias, YOUTUBE_DESCRICAO_MAX - bytes_base - len("\n\n".encode("utf-8"))
+    )
     return f"{base}\n\n{creditos}" if creditos else base
+
+
+def _validar_metadados(titulo: str, descricao: str, tags: list[str]) -> None:
+    erros = []
+    if not titulo.strip():
+        erros.append("título vazio")
+    if len(titulo) > 100:
+        erros.append(f"título com {len(titulo)} caracteres (máximo 100)")
+    tamanho_descricao = len(descricao.encode("utf-8"))
+    if tamanho_descricao > YOUTUBE_DESCRICAO_MAX:
+        erros.append(f"descrição com {tamanho_descricao} bytes UTF-8 (máximo {YOUTUBE_DESCRICAO_MAX})")
+    if any(not isinstance(tag, str) for tag in tags):
+        erros.append("tags devem ser textos")
+    else:
+        tamanho_tags = sum(len(tag) for tag in tags)
+        if tamanho_tags > 500:
+            erros.append(f"tags com {tamanho_tags} caracteres (máximo 500)")
+    if erros:
+        raise ValueError("Metadados inválidos: " + "; ".join(erros) + ".")
 
 
 def fazer_upload_youtube(
@@ -169,11 +191,13 @@ def fazer_upload_youtube(
     except json.JSONDecodeError as err:
         raise RuntimeError(f"❌ Upload: YOUTUBE_TOKEN_JSON não é um JSON válido ({err}).") from err
 
+    descricao = montar_descricao(roteiro, midias)
+    _validar_metadados(titulo, descricao, YOUTUBE_TAGS)
+
     _registrar_status(estado, roteiro_hash, "EM_ANDAMENTO")
     try:
         credentials = Credentials.from_authorized_user_info(info_token)
         youtube = build("youtube", "v3", credentials=credentials)
-        descricao = montar_descricao(roteiro, midias)
         body = {
             "snippet": {
                 "title": titulo,
