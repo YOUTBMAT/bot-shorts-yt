@@ -1,16 +1,16 @@
 {
   "versao": 1,
   "itens": [
-    "cache/pexels/4122942.mp4",
-    "cache/pexels/29635453.mp4",
-    "cache/pexels/34823847.mp4",
-    "cache/pexels/40913588.mp4",
-    "cache/pexels/5200011.mp4",
     "cache/pexels/34823847.mp4",
     "cache/pexels/7318092.mp4",
     "cache/pexels/7318087.mp4",
     "cache/pexels/11138643.mp4",
-    "fundo.mp4"
+    "fundo.mp4",
+    "cache/pexels/4314407.mp4",
+    "cache/pexels/7868280.mp4",
+    "cache/pexels/32680837.mp4",
+    "cache/pexels/7846338.mp4",
+    "cache/pexels/39795456.mp4"
   ],
   "fallbacks": [
     {

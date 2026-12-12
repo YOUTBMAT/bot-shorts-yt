@@ -165,6 +165,26 @@
         "🚀 Upload"
       ],
       "fallback_midia": true
+    },
+    {
+      "data": "2026-12-12T15:49:33+00:00",
+      "resultado": "falha",
+      "dry_run": true,
+      "etapa_falha": "✅ Validação",
+      "categoria": "validacao",
+      "duracao_total_s": 237.28,
+      "duracoes_s": {
+        "🧠 Gemini": 18.58,
+        "🎙 Narração (TTS)": 5.93,
+        "🎬 Render": 198.19,
+        "✅ Validação": 0.0
+      },
+      "etapas_ok": [
+        "🧠 Gemini",
+        "🎙 Narração (TTS)",
+        "🎬 Render"
+      ],
+      "fallback_midia": false
     }
   ]
 }
