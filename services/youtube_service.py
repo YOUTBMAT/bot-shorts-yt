@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from typing import Optional
 
 from google.oauth2.credentials import Credentials
@@ -25,6 +26,11 @@ ESTADO_PUBLICACAO_PATH = "estado_publicacao.json"
 
 
 ESTADO_PUBLICACAO_VERSAO: int = 1  # 0 = formato antigo sem "versao" (migrado ao salvar)
+
+_REDACTAR_QUERY_KEY = re.compile(r"([?&]key=)[^&#\s'\"]+", re.IGNORECASE)
+_REDACTAR_AUTHORIZATION = re.compile(
+    r"(\bauthorization\b\s*[:=]\s*['\"]?)[^,\r\n'\"]+", re.IGNORECASE
+)
 
 
 def _carregar_estado_publicacao() -> dict:
@@ -61,7 +67,9 @@ _DICAS_HTTP = {
 
 
 def _redigir(texto: str, segredos: dict) -> str:
-    """Remove valores sensíveis do token de uma mensagem de log."""
+    """Redige segredos conhecidos, chaves em URLs e valores Authorization."""
+    texto = _REDACTAR_QUERY_KEY.sub(r"\1***", texto)
+    texto = _REDACTAR_AUTHORIZATION.sub(r"\1***", texto)
     for chave in ("token", "refresh_token", "client_secret", "client_id"):
         valor = segredos.get(chave)
         if isinstance(valor, str) and valor:

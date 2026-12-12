@@ -393,7 +393,7 @@ O orquestrador (`bot_main.py`) passa a ser uma lista de estágios com contrato `
 
 | ID | Melhoria | Detalhe | Esf. | Imp. |
 |---|---|---|---|---|
-| J1 [~] | **Redação de `key=` em URLs e logs** | Chaves de API (Pexels, Google) costumam vazar em URLs de erro (`?key=…`). Garanta que o redator cubra query strings, cabeçalhos `Authorization` e exceções do `requests`. Teste com URL real mascarada. | P | A |
+| J1 [✓] | **Redação de `key=` em URLs e logs** | O redator de erros de upload mascara query parameters `key=`, valores de `Authorization` e mensagens de exceção (inclusive `requests`); teste usa URL fictícia. | P | A |
 | J2 [—] | **Verificação de escopo do token na partida** | Consultar as informações do token (endpoint `tokeninfo` do Google) e falhar cedo se o escopo não for exatamente `youtube.upload`. Automatiza a recomendação do `OPERACAO.md`. | P | M |
 | J3 [~] | **Secret scanning e push protection** | Ativar no repositório (Settings → Code security) e, localmente, `gitleaks` via pre-commit. | P | M |
 | J4 [✓] | **Auditoria de dependências** | `pip-audit` no job `testes` (dev-only) e Dependabot (H3). Você já tem `constraints.txt`; considere hashes (`--require-hashes`) se quiser reprodutibilidade máxima. | P | M |
@@ -484,7 +484,7 @@ Flags sugeridas (todas opcionais; combine com H6):
 ## 4. Roadmap sugerido
 
 ### Fase 0 — Ganhos rápidos (1–2 dias)
-Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 foi concluído com backup `.bak`. J1, H8, H9, A4, F1 e E3 aguardam sua validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
+Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`) e J1 (redação de segredos) foram concluídos. H8, H9, A4, F1 e E3 seguem para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
 
 ### Fase 1 — Fundação de dados (≈ 1 semana)
 `A1` (roteiro por cena) · `G1` (checkpoints) · `G2` (regeneração) · `B3` (TTS por cena + cache) · `G7` (interfaces) · `I3` (testes de contrato) · `H5` (verificar LFS) · `H4` (caches)
@@ -527,7 +527,7 @@ Itens que **podem já existir** — confirme antes de gastar tempo:
 - [x] Legendas sincronizadas palavra a palavra via Whisper/Pillow, agrupadas em blocos de 3–5 palavras; a palavra ativa ganha destaque e animação.
 - [x] TTS: Edge TTS é o único provedor; as vozes de reserva também usam Edge TTS.
 - [x] `fundo.mp4` tem ~218 MB e está em LFS; `musica.mp3` tem ~6 MB e é Git comum. O workflow cacheia objetos LFS; uso mensal precisa ser consultado em Settings → Billing.
-- [x] O redator não trata explicitamente `?key=` nem cabeçalhos Authorization; só mascara tokens longos e campos conhecidos do token OAuth.
+- [x] O redator agora mascara parâmetros `?key=`, cabeçalhos `Authorization` e mensagens de exceções do `requests` (teste com URL fictícia).
 - [x] Os JSONs usam escrita atômica e versão `versao`; desde G3, cada gravação preserva a versão JSON válida anterior em `.bak`.
 - [x] `.env.example` existe na raiz desde a Fase 0.
 
