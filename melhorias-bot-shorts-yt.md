@@ -267,7 +267,7 @@ gyori destaca o **item ativo** da legenda com cor de fundo configurável (`capti
 |---|---|---|---|---|---|---|
 | E1 [—] | **Biblioteca de músicas indexada** | `assets/music/index.json` com `arquivo`, `mood`, `bpm`, `duração`, `licença`, `fonte`. Seleção por `mood` do roteiro (A1) usando o vocabulário do gyori (`sad`, `melancholic`, `happy`, `euphoric/high`, `excited`, `chill`, `uneasy`, `angry`, `dark`, `hopeful`, `contemplative`, `funny/quirky`), sem repetir as últimas N faixas (histórico, como já faz com mídia). szsupun sorteia entre `.mp3` locais. **Só inclua faixas com licença clara** (YouTube Audio Library, Pixabay Music etc.), anotando no índice. | gyori, szsupun | M | A | Não |
 | E2 [~] | **Ducking (música baixa sob a voz)** | `sidechaincompress` do ffmpeg (apêndice B2). Níveis nomeados `low/medium/high/muted` (gyori `musicVolume`) em vez de um número solto; szsupun usa 30% fixo. | gyori | P–M | A | Não |
-| E3 [~] | **Loudness normalizado (-14 LUFS)** | `loudnorm=I=-14:TP=-1.5:LRA=11` na saída final; incluir checagem no QA (I1). | ideia nova | P | M–A | Não |
+| E3 [✓] | **Loudness normalizado (-14 LUFS)** | `loudnorm=I=-14:TP=-1.5:LRA=11` na saída final; QA verifica loudness integrada dentro de ±1 LUFS do alvo. | ideia nova | P | M–A | Não |
 | E4 [~] | **Fade, trim e ponto de início aleatório** | Música mais longa que o vídeo: começar em offset aleatório (respeitando o `mood`), fade-in 0,5 s e fade-out 1 s. | ideia nova | P | B–M | Não |
 | E5 [—] | **SFX leves** | *Whoosh* em transições e *pop* no hook, com volume muito baixo. Mesma regra de licença de E1. | ideia nova | M | B | Não |
 
@@ -479,7 +479,7 @@ Flags sugeridas (todas opcionais; combine com H6):
 ## 4. Roadmap sugerido
 
 ### Fase 0 — Ganhos rápidos (1–2 dias)
-Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. M2 e N2 foram concluídos anteriormente; G3 (backup `.bak`), J1 (redação de segredos), H8 (webhook opcional), H9 (preflight, exceto consulta de cota), A4 (temas recentes no prompt) e F1 (limites de metadados) foram concluídos. E3 segue para validação item a item com testes e `--dry-run`. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
+Ordem aprovada: `M2` → `G3` → `J1` → `H8` → `H9` → `N2` → `A4` → `F1` → `E3`. Todos os itens da Fase 0 foram concluídos. E3 aplica loudnorm somente ao arquivo final e valida LUFS no QA. H1/H2 já existiam e não exigiram mudanças. J5/N6 (licença) permanecem pendentes; nenhuma licença foi criada.
 
 ### Fase 1 — Fundação de dados (≈ 1 semana)
 `A1` (roteiro por cena) · `G1` (checkpoints) · `G2` (regeneração) · `B3` (TTS por cena + cache) · `G7` (interfaces) · `I3` (testes de contrato) · `H5` (verificar LFS) · `H4` (caches)

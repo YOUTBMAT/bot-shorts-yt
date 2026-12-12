@@ -4,9 +4,41 @@ import math
 import moviepy.audio.fx.all as afx
 import numpy as np
 import os
+import subprocess
+import tempfile
 from moviepy.editor import AudioFileClip, CompositeAudioClip
 from typing import Optional
-from services.video.constantes import ENABLE_SOFT_LIMITER, MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP, MUSIC_VOLUME, MUSIC_VOLUME_FALLBACK_FRACTION, VOICE_COMPRESSION_DRIVE, VOICE_VOLUME
+from services.video.constantes import AUDIO_LOUDNESS_RANGE_LU, AUDIO_LOUDNESS_TARGET_LUFS, AUDIO_LOUDNESS_TRUE_PEAK_DBTP, ENABLE_SOFT_LIMITER, MUSIC_FADE_IN, MUSIC_FADE_OUT, MUSIC_LOOP, MUSIC_VOLUME, MUSIC_VOLUME_FALLBACK_FRACTION, VOICE_COMPRESSION_DRIVE, VOICE_VOLUME
+
+
+def normalizar_loudness_arquivo(caminho: str) -> None:
+    """Aplica loudnorm ao áudio do arquivo final, preservando o vídeo sem reencode."""
+    pasta = os.path.dirname(os.path.abspath(caminho))
+    fd, temporario = tempfile.mkstemp(prefix=".loudnorm-", suffix=".mp4", dir=pasta)
+    os.close(fd)
+    filtro = (
+        f"loudnorm=I={AUDIO_LOUDNESS_TARGET_LUFS}:"
+        f"TP={AUDIO_LOUDNESS_TRUE_PEAK_DBTP}:LRA={AUDIO_LOUDNESS_RANGE_LU}"
+    )
+    try:
+        resultado = subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error", "-i", caminho,
+                "-map", "0:v:0", "-map", "0:a:0", "-map_metadata", "0",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-af", filtro, "-movflags", "+faststart", temporario,
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=600,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        if resultado.returncode != 0:
+            detalhe = resultado.stderr.strip()[:500]
+            raise RuntimeError(f"Falha ao normalizar loudness do vídeo final: {detalhe}")
+        os.replace(temporario, caminho)
+    finally:
+        if os.path.exists(temporario):
+            os.remove(temporario)
 
 
 # ---------------------------------------------------------------------------
