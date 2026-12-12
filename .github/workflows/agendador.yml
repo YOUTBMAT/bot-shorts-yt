@@ -155,6 +155,7 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          SHORTS_WEBHOOK_URL: ${{ secrets.SHORTS_WEBHOOK_URL }}
           # Opcional: sem essa secret configurada, o bot funciona
           # normalmente usando so a biblioteca local (assets/videos/)
           # como antes -- ver _criar_media_manager() em bot_main.py.
