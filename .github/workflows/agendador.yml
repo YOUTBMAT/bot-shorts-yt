@@ -7,6 +7,14 @@ on:
         description: 'Simular sem publicar'
         type: boolean
         default: false
+      publication_mode:
+        description: 'Visibilidade/agenda do vídeo'
+        type: choice
+        options:
+          - scheduled
+          - private
+          - public
+        default: scheduled
   schedule:
     - cron: '0 18 * * *' # Executa diariamente às 15:00 no horário de Brasília (18:00 UTC)
 
@@ -164,6 +172,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           SHORTS_WEBHOOK_URL: ${{ secrets.SHORTS_WEBHOOK_URL }}
+          SHORTS_PUBLICATION_MODE: ${{ inputs.publication_mode || 'scheduled' }}
+          SHORTS_PUBLISH_TIME: ${{ vars.SHORTS_PUBLISH_TIME || '18:00' }}
+          SHORTS_PUBLISH_MIN_LEAD_HOURS: ${{ vars.SHORTS_PUBLISH_MIN_LEAD_HOURS || '24' }}
           # Opcional: sem essa secret configurada, o bot funciona
           # normalmente usando so a biblioteca local (assets/videos/)
           # como antes -- ver _criar_media_manager() em bot_main.py.

@@ -34,10 +34,15 @@ Opcionais:
 - `TTS_VOICES_FALLBACK`: vozes Edge TTS reserva, separadas por vírgula. Padrão `pt-BR-FranciscaNeural`; valor vazio desativa a reserva.
 - `DRY_RUN`: `1`, `true` ou `yes` para não publicar.
 - `SHORTS_WEBHOOK_URL`: opcional; webhook compatível com payload JSON `content` (por exemplo, Discord) para avisos de sucesso/falha. Não envia durante `--dry-run`; falhas de notificação são avisadas no log sem interromper o pipeline.
+- `SHORTS_PUBLICATION_MODE`: `public`, `private` ou `scheduled`; padrão local `public`. O workflow usa `scheduled` por padrão.
+- `SHORTS_PUBLISH_TIME`: horário local `HH:MM` para o agendamento; padrão `18:00` em `America/Sao_Paulo`.
+- `SHORTS_PUBLISH_MIN_LEAD_HOURS`: antecedência mínima do agendamento; padrão `24`.
 
 O arquivo `.env.example` é um modelo de referência, não é carregado automaticamente pelo código. Configure as variáveis no ambiente do processo ou nos secrets/variables do GitHub Actions; nunca preencha nem versione credenciais.
+No Windows, se o banco IANA de fusos não estiver instalado, o bot registra um aviso e usa UTC-03:00 para `America/Sao_Paulo`; Linux/Actions usa `zoneinfo`.
 
 No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY` e, opcionalmente, `SHORTS_WEBHOOK_URL`).
+Opcionalmente, configure as variables `SHORTS_PUBLISH_TIME` e `SHORTS_PUBLISH_MIN_LEAD_HOURS` para personalizar o horário e a antecedência usados pelo cron.
 
 ## Gerar o token OAuth
 1. No Google Cloud, crie um projeto, ative a YouTube Data API v3 e crie um OAuth client do tipo "Desktop app".

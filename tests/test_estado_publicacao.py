@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 from googleapiclient.errors import HttpError
@@ -25,7 +26,12 @@ class EstadoPublicacaoTest(unittest.TestCase):
             f.write(b"x")
         for p in (
             mock.patch.object(yt, "ESTADO_PUBLICACAO_PATH", self.estado),
-            mock.patch.dict(os.environ, {"YOUTUBE_TOKEN_JSON": json.dumps({"token": "SEGREDO123"})}),
+            mock.patch.dict(os.environ, {
+                "YOUTUBE_TOKEN_JSON": json.dumps({"token": "SEGREDO123"}),
+                yt.MODO_PUBLICACAO_ENV: "public",
+                yt.HORARIO_PUBLICACAO_ENV: "18:00",
+                yt.ANTECEDENCIA_PUBLICACAO_ENV: "24",
+            }),
             mock.patch.object(yt.Credentials, "from_authorized_user_info"),
             mock.patch.object(yt, "MediaFileUpload"),
             mock.patch("builtins.print"),
@@ -48,9 +54,10 @@ class EstadoPublicacaoTest(unittest.TestCase):
         vistos = []
         def execute():
             vistos.append(self._estado()[self._hash("r")]["status"])
-            return {"id": "abc"}
+            return {"id": "abc", "status": {"privacyStatus": "public"}}
         self.execute.side_effect = execute
-        self.assertEqual(yt.fazer_upload_youtube(self.video, "t", "r"), "abc")
+        resultado = yt.fazer_upload_youtube(self.video, "t", "r")
+        self.assertEqual((resultado.video_id, resultado.status), ("abc", "PUBLICADO"))
         self.assertEqual(vistos, ["EM_ANDAMENTO"])
         self.assertEqual(self._estado()[self._hash("r")], {"status": "PUBLICADO", "video_id": "abc"})
         self.assertFalse(os.path.exists(self.estado + ".tmp"))
@@ -102,8 +109,9 @@ class EstadoPublicacaoTest(unittest.TestCase):
     def test_falha_anterior_permite_nova_tentativa(self):
         with open(self.estado, "w", encoding="utf-8") as f:
             json.dump({"publicacoes": {self._hash("r"): {"status": "FALHA"}}}, f)
-        self.execute.return_value = {"id": "novo"}
-        self.assertEqual(yt.fazer_upload_youtube(self.video, "t", "r"), "novo")
+        self.execute.return_value = {"id": "novo", "status": {"privacyStatus": "public"}}
+        resultado = yt.fazer_upload_youtube(self.video, "t", "r")
+        self.assertEqual(resultado.video_id, "novo")
 
     def test_json_corrompido_erro_claro_sem_sobrescrever(self):
         with open(self.estado, "w", encoding="utf-8") as f:
@@ -117,8 +125,102 @@ class EstadoPublicacaoTest(unittest.TestCase):
     def test_ja_publicado_retorna_id(self):
         with open(self.estado, "w", encoding="utf-8") as f:
             json.dump({"publicacoes": {self._hash("r"): {"status": "PUBLICADO", "video_id": "old"}}}, f)
-        self.assertEqual(yt.fazer_upload_youtube(self.video, "t", "r"), "old")
+        resultado = yt.fazer_upload_youtube(self.video, "t", "r")
+        self.assertEqual((resultado.video_id, resultado.status, resultado.reutilizada), ("old", "PUBLICADO", True))
         self.execute.assert_not_called()
+
+    def test_scheduled_grava_horario_utc_e_privacidade(self):
+        publish_at = "2026-12-13T21:00:00Z"
+        self.execute.return_value = {
+            "id": "scheduled-id",
+            "status": {"privacyStatus": "private", "publishAt": publish_at},
+        }
+        resultado = yt.fazer_upload_youtube(
+            self.video, "t", "r", modo="scheduled", publish_at=publish_at
+        )
+        self.assertEqual((resultado.status, resultado.publish_at), ("AGENDADO", publish_at))
+        self.assertEqual(
+            self._estado()[self._hash("r")],
+            {"status": "AGENDADO", "video_id": "scheduled-id", "publish_at": publish_at},
+        )
+        body = self.build.return_value.videos.return_value.insert.call_args.kwargs["body"]
+        self.assertEqual(body["status"]["privacyStatus"], "private")
+        self.assertEqual(body["status"]["publishAt"], publish_at)
+        self.build.return_value.videos.return_value.update.assert_not_called()
+
+    def test_private_grava_status_terminal_sem_publish_at(self):
+        self.execute.return_value = {"id": "private-id", "status": {"privacyStatus": "private"}}
+        resultado = yt.fazer_upload_youtube(self.video, "t", "r", modo="private")
+        self.assertEqual(resultado.status, "PRIVADO")
+        self.assertEqual(
+            self._estado()[self._hash("r")],
+            {"status": "PRIVADO", "video_id": "private-id"},
+        )
+
+    def test_privado_existente_bloqueia_novo_upload_por_hash(self):
+        with open(self.estado, "w", encoding="utf-8") as f:
+            json.dump(
+                {"publicacoes": {self._hash("r"): {"status": "PRIVADO", "video_id": "private-id"}}},
+                f,
+            )
+        resultado = yt.fazer_upload_youtube(self.video, "t", "r", modo="private")
+        self.assertEqual(
+            (resultado.status, resultado.video_id, resultado.reutilizada),
+            ("PRIVADO", "private-id", True),
+        )
+        self.execute.assert_not_called()
+
+    def test_projeto_nao_verificado_que_forca_privado_nao_marca_publicado(self):
+        self.execute.return_value = {"id": "private-id", "status": {"privacyStatus": "private"}}
+        resultado = yt.fazer_upload_youtube(self.video, "t", "r", modo="public")
+        self.assertEqual(resultado.status, "PRIVADO")
+        self.assertEqual(self._estado()[self._hash("r")]["status"], "PRIVADO")
+
+    def test_api_sem_confirmar_publish_at_guarda_video_como_privado(self):
+        publish_at = "2026-12-13T21:00:00Z"
+        self.execute.return_value = {"id": "private-id", "status": {"privacyStatus": "private"}}
+        resultado = yt.fazer_upload_youtube(
+            self.video, "t", "r", modo="scheduled", publish_at=publish_at
+        )
+        self.assertEqual(resultado.status, "PRIVADO")
+        self.assertNotIn("publish_at", self._estado()[self._hash("r")])
+
+    def test_agendamento_existente_nao_reenvia_e_detecta_horario_divergente(self):
+        publish_at = "2026-12-13T21:00:00Z"
+        with open(self.estado, "w", encoding="utf-8") as f:
+            json.dump(
+                {"publicacoes": {self._hash("r"): {
+                    "status": "AGENDADO", "video_id": "scheduled-id", "publish_at": publish_at,
+                }}},
+                f,
+            )
+        igual = yt.fazer_upload_youtube(
+            self.video, "t", "r", modo="scheduled", publish_at=publish_at
+        )
+        divergente = yt.fazer_upload_youtube(
+            self.video, "t", "r", modo="scheduled", publish_at="2026-12-14T21:00:00Z"
+        )
+        self.assertTrue(igual.reutilizada)
+        self.assertFalse(igual.colisao_agendamento)
+        self.assertTrue(divergente.reutilizada)
+        self.assertTrue(divergente.colisao_agendamento)
+        self.assertEqual(divergente.publish_at, publish_at)
+        self.execute.assert_not_called()
+
+    def test_calcular_publish_at_respeita_horario_e_antecedencia(self):
+        agora = datetime(2026, 12, 12, 12, 0, tzinfo=yt.FUSO_PUBLICACAO)
+        with mock.patch.dict(os.environ, {
+            yt.HORARIO_PUBLICACAO_ENV: "18:00",
+            yt.ANTECEDENCIA_PUBLICACAO_ENV: "24",
+        }):
+            self.assertEqual(yt.calcular_publish_at(agora), "2026-12-13T21:00:00Z")
+
+    def test_modo_e_horario_invalidos_falham_explicitamente(self):
+        with self.assertRaisesRegex(ValueError, "public, private ou scheduled"):
+            yt.obter_modo_publicacao("unlisted")
+        with mock.patch.dict(os.environ, {yt.HORARIO_PUBLICACAO_ENV: "25:61"}):
+            with self.assertRaisesRegex(ValueError, "HH:MM"):
+                yt.calcular_publish_at()
 
 
 if __name__ == "__main__":

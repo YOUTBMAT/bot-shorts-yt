@@ -2,9 +2,13 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -23,6 +27,20 @@ YOUTUBE_DESCRICAO_TEMPLATE: str = (
 YOUTUBE_DESCRICAO_MAX: int = 5000
 PEXELS_CREDITO_LINK: str = "Vídeos fornecidos por Pexels: https://www.pexels.com"
 ESTADO_PUBLICACAO_PATH = "estado_publicacao.json"
+MODO_PUBLICACAO_ENV = "SHORTS_PUBLICATION_MODE"
+HORARIO_PUBLICACAO_ENV = "SHORTS_PUBLISH_TIME"
+ANTECEDENCIA_PUBLICACAO_ENV = "SHORTS_PUBLISH_MIN_LEAD_HOURS"
+MODOS_PUBLICACAO = ("public", "private", "scheduled")
+LOG = logging.getLogger(__name__)
+try:
+    FUSO_PUBLICACAO = ZoneInfo("America/Sao_Paulo")
+except ZoneInfoNotFoundError:
+    if os.name != "nt":
+        raise
+    FUSO_PUBLICACAO = timezone(timedelta(hours=-3), "America/Sao_Paulo")
+    LOG.warning(
+        "Banco IANA de fusos não encontrado no Windows; usando UTC-03:00 para America/Sao_Paulo."
+    )
 
 
 ESTADO_PUBLICACAO_VERSAO: int = 1  # 0 = formato antigo sem "versao" (migrado ao salvar)
@@ -31,6 +49,109 @@ _REDACTAR_QUERY_KEY = re.compile(r"([?&]key=)[^&#\s'\"]+", re.IGNORECASE)
 _REDACTAR_AUTHORIZATION = re.compile(
     r"(\bauthorization\b\s*[:=]\s*['\"]?)[^,\r\n'\"]+", re.IGNORECASE
 )
+
+
+@dataclass(frozen=True)
+class ResultadoPublicacao:
+    video_id: str
+    status: str
+    publish_at: Optional[str] = None
+    reutilizada: bool = False
+    colisao_agendamento: bool = False
+
+
+def obter_modo_publicacao(modo: Optional[str] = None) -> str:
+    valor = (modo or os.environ.get(MODO_PUBLICACAO_ENV, "public")).strip().lower()
+    if valor not in MODOS_PUBLICACAO:
+        raise ValueError(
+            f"{MODO_PUBLICACAO_ENV} deve ser public, private ou scheduled (recebido: {valor!r})."
+        )
+    return valor
+
+
+def _normalizar_publish_at(valor: str) -> str:
+    try:
+        instante = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+    except (AttributeError, ValueError) as err:
+        raise ValueError("publish_at precisa ser uma data/hora ISO 8601 válida.") from err
+    if instante.tzinfo is None:
+        raise ValueError("publish_at precisa incluir fuso horário.")
+    return instante.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def calcular_publish_at(agora: Optional[datetime] = None) -> str:
+    """Calcula a próxima ocorrência do horário local com a antecedência mínima configurada."""
+    bruto_horario = os.environ.get(HORARIO_PUBLICACAO_ENV, "18:00").strip()
+    try:
+        horario = time.fromisoformat(bruto_horario)
+    except ValueError as err:
+        raise ValueError(f"{HORARIO_PUBLICACAO_ENV} deve estar no formato HH:MM.") from err
+    if horario.tzinfo is not None or horario.second or horario.microsecond:
+        raise ValueError(f"{HORARIO_PUBLICACAO_ENV} deve estar no formato HH:MM.")
+
+    bruto_antecedencia = os.environ.get(ANTECEDENCIA_PUBLICACAO_ENV, "24").strip()
+    try:
+        horas_minimas = int(bruto_antecedencia)
+    except ValueError as err:
+        raise ValueError(f"{ANTECEDENCIA_PUBLICACAO_ENV} deve ser um inteiro positivo.") from err
+    if horas_minimas < 1:
+        raise ValueError(f"{ANTECEDENCIA_PUBLICACAO_ENV} deve ser de pelo menos 1 hora.")
+
+    instante = agora or datetime.now(timezone.utc)
+    if instante.tzinfo is None:
+        raise ValueError("O instante atual precisa incluir fuso horário.")
+    instante_utc = instante.astimezone(timezone.utc)
+    limite = instante_utc + timedelta(hours=horas_minimas)
+    data_local = instante_utc.astimezone(FUSO_PUBLICACAO).date()
+
+    for deslocamento in range(370):
+        data_candidata = data_local + timedelta(days=deslocamento)
+        local = datetime.combine(data_candidata, horario, tzinfo=FUSO_PUBLICACAO)
+        local_reconvertido = local.astimezone(timezone.utc).astimezone(FUSO_PUBLICACAO)
+        if local_reconvertido.replace(tzinfo=None) != local.replace(tzinfo=None):
+            continue
+        utc = local.astimezone(timezone.utc)
+        if utc >= limite:
+            return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    raise RuntimeError("Não foi possível calcular publishAt dentro do próximo ano.")
+
+
+def criar_plano_publicacao(
+    titulo: str,
+    roteiro: str,
+    midias: Optional[list] = None,
+    modo: Optional[str] = None,
+    publish_at: Optional[str] = None,
+) -> dict:
+    """Prepara e valida o corpo de videos.insert sem fazer chamadas de rede."""
+    modo = obter_modo_publicacao(modo)
+    if modo == "scheduled":
+        publish_at = publish_at or calcular_publish_at()
+        publish_at = _normalizar_publish_at(publish_at)
+    elif publish_at is not None:
+        raise ValueError("publish_at só pode ser informado no modo scheduled.")
+
+    descricao = montar_descricao(roteiro, midias)
+    _validar_metadados(titulo, descricao, YOUTUBE_TAGS)
+    status = {
+        "privacyStatus": "public" if modo == "public" else "private",
+        "selfDeclaredMadeForKids": False,
+    }
+    if modo == "scheduled":
+        status["publishAt"] = publish_at
+    return {
+        "modo": modo,
+        "publish_at": publish_at,
+        "body": {
+            "snippet": {
+                "title": titulo,
+                "description": descricao,
+                "tags": YOUTUBE_TAGS,
+                "categoryId": YOUTUBE_CATEGORY_ID,
+            },
+            "status": status,
+        },
+    }
 
 
 def _carregar_estado_publicacao() -> dict:
@@ -86,11 +207,18 @@ def _mensagem_erro_upload(err: Exception, info_token: dict) -> str:
 
 
 def _registrar_status(
-    estado: dict, roteiro_hash: str, status: str, video_id: str = "", midias: Optional[list] = None
+    estado: dict,
+    roteiro_hash: str,
+    status: str,
+    video_id: str = "",
+    midias: Optional[list] = None,
+    publish_at: Optional[str] = None,
 ) -> None:
     registro = {"status": status}
     if video_id:
         registro["video_id"] = video_id
+    if publish_at:
+        registro["publish_at"] = publish_at
     if midias:
         registro["midias"] = midias  # proveniencia (fonte/autor/id/licenca) das midias usadas
     estado["publicacoes"][roteiro_hash] = registro
@@ -150,29 +278,63 @@ def _validar_metadados(titulo: str, descricao: str, tags: list[str]) -> None:
 
 
 def fazer_upload_youtube(
-    caminho_video: str, titulo: str, roteiro: str, midias: Optional[list] = None
-) -> str:
-    """Publica o vídeo final no YouTube Shorts e retorna seu ID.
+    caminho_video: str,
+    titulo: str,
+    roteiro: str,
+    midias: Optional[list] = None,
+    modo: Optional[str] = None,
+    publish_at: Optional[str] = None,
+) -> ResultadoPublicacao:
+    """Insere o vídeo no YouTube e retorna seu ID e estado efetivo.
 
     `midias` (opcional): lista de dicts de proveniência gravada no estado."""
     print("🚀 [4/4] Enviando o vídeo para o YouTube Shorts...")
 
+    modo = obter_modo_publicacao(modo)
+    if modo == "scheduled":
+        publish_at = publish_at or calcular_publish_at()
+        publish_at = _normalizar_publish_at(publish_at)
+    elif publish_at is not None:
+        raise ValueError("publish_at só pode ser informado no modo scheduled.")
+
     roteiro_hash = hashlib.sha256(roteiro.encode("utf-8")).hexdigest()
     estado = _carregar_estado_publicacao()
     publicacao = estado["publicacoes"].get(roteiro_hash)
-    if isinstance(publicacao, dict) and publicacao.get("status") == "PUBLICADO":
+    if isinstance(publicacao, dict) and publicacao.get("status") in {"PUBLICADO", "AGENDADO", "PRIVADO"}:
         video_id = publicacao.get("video_id")
         if not video_id:
             raise RuntimeError(
-                f"❌ Upload: estado PUBLICADO sem ID de vídeo em {ESTADO_PUBLICACAO_PATH}."
+                f"❌ Upload: estado {publicacao.get('status')} sem ID de vídeo em {ESTADO_PUBLICACAO_PATH}."
             )
-        print(f"⏭️ Roteiro já publicado (ID: {video_id}); upload ignorado.")
-        return str(video_id)
+        status_existente = publicacao["status"]
+        publish_at_existente = publicacao.get("publish_at")
+        if status_existente == "AGENDADO" and not publish_at_existente:
+            raise RuntimeError(
+                f"❌ Upload: estado AGENDADO sem publish_at em {ESTADO_PUBLICACAO_PATH}."
+            )
+        if status_existente == "AGENDADO":
+            try:
+                publish_at_existente = _normalizar_publish_at(publish_at_existente)
+            except ValueError as err:
+                raise RuntimeError(
+                    f"❌ Upload: publish_at inválido no estado AGENDADO de {ESTADO_PUBLICACAO_PATH}."
+                ) from err
+        conflito = status_existente == "AGENDADO" and publish_at_existente != publish_at
+        descricao_skip = (
+            "já existe um agendamento com horário diferente"
+            if conflito else f"roteiro já está {status_existente}"
+        )
+        print(f"⏭️ {descricao_skip} (ID: {video_id}); upload ignorado.")
+        return ResultadoPublicacao(
+            str(video_id), status_existente, publish_at_existente, reutilizada=True,
+            colisao_agendamento=conflito,
+        )
     if isinstance(publicacao, dict) and publicacao.get("status") == "EM_ANDAMENTO":
         aviso = (
             f"⚠️ Upload: publicação anterior deste roteiro ficou EM_ANDAMENTO (hash {roteiro_hash[:12]}). "
             "O vídeo pode já estar no YouTube; não republicando. Verifique o canal e reconcilie "
-            f"manualmente {ESTADO_PUBLICACAO_PATH} (PUBLICADO com video_id, ou remova a entrada)."
+            f"manualmente {ESTADO_PUBLICACAO_PATH} como PUBLICADO, AGENDADO (inclua publish_at), "
+            "PRIVADO, ou remova a entrada somente após confirmar que o vídeo não existe no canal."
         )
         print(aviso)
         raise RuntimeError(aviso)
@@ -191,27 +353,15 @@ def fazer_upload_youtube(
     except json.JSONDecodeError as err:
         raise RuntimeError(f"❌ Upload: YOUTUBE_TOKEN_JSON não é um JSON válido ({err}).") from err
 
-    descricao = montar_descricao(roteiro, midias)
-    _validar_metadados(titulo, descricao, YOUTUBE_TAGS)
+    plano = criar_plano_publicacao(titulo, roteiro, midias, modo, publish_at)
 
     _registrar_status(estado, roteiro_hash, "EM_ANDAMENTO")
     try:
         credentials = Credentials.from_authorized_user_info(info_token)
         youtube = build("youtube", "v3", credentials=credentials)
-        body = {
-            "snippet": {
-                "title": titulo,
-                "description": descricao,
-                "tags": YOUTUBE_TAGS,
-                "categoryId": YOUTUBE_CATEGORY_ID,
-            },
-            "status": {
-                "privacyStatus": "public",
-                "selfDeclaredMadeForKids": False,
-            },
-        }
 
         media = MediaFileUpload(caminho_video, chunksize=-1, resumable=True)
+        body = plano["body"]
         request = youtube.videos().insert(part=",".join(body.keys()), body=body, media_body=media)
         resposta = request.execute()
         video_id = resposta["id"]
@@ -228,6 +378,33 @@ def fazer_upload_youtube(
             mensagem += f" Além disso: {err_estado}"
         raise RuntimeError(mensagem) from None
 
-    print(f"✅ Sucesso! Vídeo publicado com o ID: {video_id}")
-    _registrar_status(estado, roteiro_hash, "PUBLICADO", video_id, midias)
-    return video_id
+    status_api = resposta.get("status")
+    privacidade = status_api.get("privacyStatus") if isinstance(status_api, dict) else None
+    publish_at_api = status_api.get("publishAt") if isinstance(status_api, dict) else None
+    try:
+        publish_at_api = _normalizar_publish_at(publish_at_api)
+    except ValueError:
+        publish_at_api = None
+    if privacidade == "public":
+        status_final = "PUBLICADO"
+        publish_at_final = None
+    elif (
+        modo == "scheduled"
+        and privacidade == "private"
+        and isinstance(publish_at_api, str)
+        and publish_at_api == plano["publish_at"]
+    ):
+        status_final = "AGENDADO"
+        publish_at_final = plano["publish_at"]
+    else:
+        status_final = "PRIVADO"
+        publish_at_final = None
+
+    _registrar_status(estado, roteiro_hash, status_final, video_id, midias, publish_at_final)
+    if status_final == "PUBLICADO":
+        print(f"✅ Sucesso! Vídeo publicado com o ID: {video_id}")
+    elif status_final == "AGENDADO":
+        print(f"✅ Vídeo agendado para {publish_at_final} (ID: {video_id}).")
+    else:
+        print(f"🔒 Vídeo enviado como privado (ID: {video_id}).")
+    return ResultadoPublicacao(video_id, status_final, publish_at_final)

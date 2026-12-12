@@ -1,5 +1,7 @@
 import io
+import json
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -10,6 +12,15 @@ import bot_main
 class BotMainTest(unittest.TestCase):
     def setUp(self):
         self.mm = mock.MagicMock()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.upload_result = mock.Mock(
+            video_id="id1",
+            status="PUBLICADO",
+            publish_at=None,
+            reutilizada=False,
+            colisao_agendamento=False,
+        )
         patches = {
             "gerar_roteiro_gemini": mock.patch.object(bot_main, "gerar_roteiro_gemini", return_value=("Tit", "Rot")),
             "gerar_audio_edge_tts": mock.patch.object(bot_main, "gerar_audio_edge_tts", new=mock.AsyncMock(return_value=True)),
@@ -17,11 +28,24 @@ class BotMainTest(unittest.TestCase):
             "escolher_fundo_e_criar_video": mock.patch.object(bot_main, "escolher_fundo_e_criar_video", return_value="out.mp4"),
             "validar_video_final": mock.patch.object(bot_main, "validar_video_final", return_value=True),
             "registrar_historico": mock.patch.object(bot_main, "registrar_historico"),
-            "fazer_upload_youtube": mock.patch.object(bot_main, "fazer_upload_youtube", return_value="id1"),
+            "fazer_upload_youtube": mock.patch.object(
+                bot_main, "fazer_upload_youtube", return_value=self.upload_result
+            ),
+            "criar_plano_publicacao": mock.patch.object(
+                bot_main,
+                "criar_plano_publicacao",
+                return_value={"modo": "public", "publish_at": None, "body": {"status": {"privacyStatus": "public"}}},
+            ),
             "registrar_execucao": mock.patch.object(bot_main, "registrar_execucao"),
             "notificar_resultado": mock.patch.object(bot_main, "notificar_resultado"),
+            "run_summary_path": mock.patch.object(
+                bot_main, "RUN_SUMMARY_PATH", os.path.join(self.tmp.name, "run_summary.json")
+            ),
         }
         self.m = {k: p.start() for k, p in patches.items()}
+        env_patch = mock.patch.dict(os.environ, {"SHORTS_PUBLICATION_MODE": "public"})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
         self.addCleanup(mock.patch.stopall)
 
     def _run(self, **kw):
@@ -69,6 +93,42 @@ class BotMainTest(unittest.TestCase):
         self.assertIn("DRY-RUN", self.out)
         self.assertIn("out.mp4", self.out)
         self.assertIn("Tit", self.out)
+
+    def test_dry_run_registra_plano_scheduled_sem_upload(self):
+        self.m["criar_plano_publicacao"].return_value = {
+            "modo": "scheduled",
+            "publish_at": "2026-12-13T21:00:00Z",
+            "body": {"status": {"privacyStatus": "private", "publishAt": "2026-12-13T21:00:00Z"}},
+        }
+        with mock.patch.dict(os.environ, {"SHORTS_PUBLICATION_MODE": "scheduled"}):
+            self._run(dry_run=True)
+        self.m["fazer_upload_youtube"].assert_not_called()
+        with open(bot_main.RUN_SUMMARY_PATH, encoding="utf-8") as arquivo:
+            resumo = json.load(arquivo)
+        self.assertEqual(resumo["publicacao"]["status"], "DRY_RUN")
+        self.assertEqual(resumo["publicacao"]["publish_at"], "2026-12-13T21:00:00Z")
+        self.assertEqual(resumo["publicacao"]["insert_body"]["status"]["privacyStatus"], "private")
+        self.assertIn("publishAt", self.out)
+
+    def test_agendamento_existente_notifica_conflito_sem_gravar_historico(self):
+        self.upload_result = mock.Mock(
+            video_id="id-agendado",
+            status="AGENDADO",
+            publish_at="2026-12-13T21:00:00Z",
+            reutilizada=True,
+            colisao_agendamento=True,
+        )
+        self.m["fazer_upload_youtube"].return_value = self.upload_result
+        self.m["criar_plano_publicacao"].return_value = {
+            "modo": "scheduled",
+            "publish_at": "2026-12-14T21:00:00Z",
+            "body": {"status": {"privacyStatus": "private", "publishAt": "2026-12-14T21:00:00Z"}},
+        }
+        self._run(dry_run=False)
+        self.m["registrar_historico"].assert_not_called()
+        resumo, titulo, video_id = self.m["notificar_resultado"].call_args.args
+        self.assertTrue(resumo["publicacao"]["colisao_agendamento"])
+        self.assertEqual((titulo, video_id), ("Tit", "id-agendado"))
 
     def test_dry_run_env(self):
         with mock.patch.dict(os.environ, {"DRY_RUN": "1"}):

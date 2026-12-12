@@ -27,13 +27,15 @@ Antes do upload o vídeo precisa: existir e não estar vazio, ter **1080 × 1920
 
 - `EM_ANDAMENTO`: upload iniciado, resultado desconhecido. O bot recusa republicar até alguém reconciliar (`docs/OPERACAO.md`).
 - `PUBLICADO`: com o ID do vídeo. O mesmo roteiro não é enviado de novo.
+- `AGENDADO`: com ID e `publish_at` UTC; o mesmo roteiro permanece idempotente.
+- `PRIVADO`: upload privado sem horário; o mesmo roteiro permanece idempotente.
 - `FALHA`: o upload falhou com erro conhecido.
 
 O job `publicar` do workflow `.github/workflows/agendador.yml` faz commit e push (mensagem "Persist bot publication state") **somente** de `media_history.json`, `estado_publicacao.json`, `historico_roteiros.json` e `metricas.json`. O `cache/pexels` **não** vai para o git: ele é guardado com `actions/cache`. `run_summary.json` vai como artifact `run-summary` (14 dias).
 
 ## Workflow (GitHub Actions)
 
-Roda todo dia às 18:00 UTC (15:00 em Brasília) e manualmente (`workflow_dispatch`, com a opção `dry_run`). Jobs:
+Roda todo dia às 18:00 UTC (15:00 em Brasília) no modo `scheduled` e manualmente (`workflow_dispatch`, com as opções `dry_run` e `publication_mode`). O vídeo é agendado por padrão para 18:00 em `America/Sao_Paulo`, com 24 horas de antecedência mínima. Jobs:
 
 1. `testes`: instala dependências e roda `python -m unittest discover -s tests -v`.
 2. `publicar`: depende de `testes`; roda o bot, persiste o estado e anexa o resumo.

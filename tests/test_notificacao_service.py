@@ -33,6 +33,41 @@ class NotificacaoServiceTest(unittest.TestCase):
         )
         resposta.raise_for_status.assert_called_once_with()
 
+    def test_agendamento_inclui_link_e_horarios_local_e_utc(self):
+        conteudo = notificacao._mensagem(
+            {
+                "resultado": "sucesso",
+                "publicacao": {
+                    "status": "AGENDADO",
+                    "publish_at": "2026-12-13T21:00:00Z",
+                },
+            },
+            "Título",
+            "video-123",
+        )
+        self.assertIn("Short agendado", conteudo)
+        self.assertIn("13/12/2026 18:00 America/Sao_Paulo", conteudo)
+        self.assertIn("UTC 2026-12-13 21:00", conteudo)
+        self.assertIn("https://youtu.be/video-123", conteudo)
+
+    def test_agendamento_existente_e_conflito_sao_notificados(self):
+        conteudo = notificacao._mensagem(
+            {
+                "publicacao": {
+                    "status": "AGENDADO",
+                    "publish_at": "2026-12-13T21:00:00Z",
+                    "publish_at_solicitado": "2026-12-14T21:00:00Z",
+                    "reutilizada": True,
+                    "colisao_agendamento": True,
+                },
+            },
+            "Título",
+            "video-123",
+        )
+        self.assertIn("nenhum upload novo", conteudo)
+        self.assertIn("Horário desta execução", conteudo)
+        self.assertIn("https://youtu.be/video-123", conteudo)
+
     def test_falha_identifica_etapa_sem_expor_mensagem_bruta(self):
         url = "https://example.invalid/webhook"
         with mock.patch.dict(os.environ, {notificacao.WEBHOOK_ENV: url}), mock.patch.object(

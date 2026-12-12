@@ -12,9 +12,17 @@
 ## Reconciliar EM_ANDAMENTO
 Um roteiro fica `EM_ANDAMENTO` em `estado_publicacao.json` quando o upload começou e o resultado é desconhecido. O bot recusa republicar até você decidir.
 1. Pegue o hash citado no erro (12 primeiros caracteres) e abra o canal no YouTube Studio.
-2. Vídeo existe: edite a entrada para `{"status": "PUBLICADO", "video_id": "<ID>"}`.
+2. Vídeo existe: registre `PUBLICADO` se está público, `AGENDADO` com `publish_at` UTC se está agendado, ou `PRIVADO` se está privado.
 3. Vídeo não existe: apague a entrada do hash (o bot tentará de novo).
 4. Faça commit do arquivo na branch principal.
+
+## Publicação privada e agendada
+- O cron usa `scheduled`; no `workflow_dispatch`, escolha `scheduled`, `private` ou `public`. Localmente, `SHORTS_PUBLICATION_MODE` aceita os mesmos modos e o padrão continua `public`.
+- `scheduled` envia o vídeo como privado com `publishAt` UTC, calculado para `SHORTS_PUBLISH_TIME` (padrão 18:00 em `America/Sao_Paulo`) e pelo menos `SHORTS_PUBLISH_MIN_LEAD_HOURS` no futuro (padrão 24 horas). H8 avisa com o link e os horários local e UTC.
+- `AGENDADO` e `PRIVADO` são estados terminais por hash, assim como `PUBLICADO`: executar de novo o mesmo roteiro não faz novo upload. Se o mesmo hash já estiver agendado no horário solicitado, o bot não envia outro vídeo; se o horário divergir, também bloqueia o upload e registra o conflito em `run_summary.json`.
+- Para vetar um agendamento, apague/cancele o vídeo pelo YouTube Studio; **não edite nem remova a entrada `AGENDADO`**. O estado continua sendo um bloqueio de idempotência e não é sincronizado com mudanças manuais no Studio. Para reenviar deliberadamente, primeiro confirme o cancelamento no Studio e só então reconcilie manualmente o hash.
+- Projetos Google Cloud/YouTube API não verificados podem ser forçados pelo YouTube a enviar vídeos como privados, mesmo quando o modo pede publicação pública ou agendamento. Confira a visibilidade e a data no Studio; `PRIVADO` no estado indica que a API não confirmou o agendamento.
+- O token continua usando somente `youtube.upload`; o bot não chama `videos.update`. Para alterar ou liberar manualmente um vídeo, use o YouTube Studio.
 
 ## Upload ambíguo
 Timeout ou queda de conexão durante o upload mantém `EM_ANDAMENTO` de propósito (o vídeo pode ter subido). Confira o canal (inclusive vídeos em processamento) antes de reconciliar como acima. Nunca remova a entrada sem conferir: isso pode duplicar o vídeo.
