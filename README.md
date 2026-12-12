@@ -47,6 +47,7 @@ Roda todo dia às 18:00 UTC (15:00 em Brasília) e manualmente (`workflow_dispat
 
 ```sh
 python -m pip install -r requirements.txt
+python bot_main.py --check
 python bot_main.py --dry-run
 python -m unittest discover -s tests -v
 ```

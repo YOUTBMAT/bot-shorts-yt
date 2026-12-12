@@ -47,10 +47,11 @@ No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`
 
 ## Executar sem publicar
 ```sh
+python bot_main.py --check         # valida pré-requisitos sem gerar vídeo
 python bot_main.py --dry-run     # Linux
 .venv\Scripts\python bot_main.py --dry-run     # Windows
 ```
-Gera `video_final.mp4`, valida e para. Não faz upload nem toca em `estado_publicacao.json`.
+`--check` verifica FFmpeg/ffprobe, configurações, OAuth (incluindo refresh e escopo), assets e pelo menos 1 GiB livre antes de gastar cota de geração. Ele tenta renovar o token OAuth; não publica nem gera mídia. O saldo da cota YouTube deve ser conferido no Google Cloud Console. `--dry-run` gera `video_final.mp4`, valida e para; não faz upload nem toca em `estado_publicacao.json`.
 
 ## Limites e quotas
 - **YouTube Data API**: a documentação atual diz que projetos têm por padrão 100 chamadas de `videos.insert` por dia em bucket próprio (custo 1 por chamada), mais 10.000 unidades/dia para os demais métodos; reinicia à meia-noite do Pacífico. O valor antigo de ~1600 unidades por upload não consta mais nessa página. Confira a cota real no Console (Quotas). Fonte: https://developers.google.com/youtube/v3/determine_quota_cost (consultado em 2026-12-05). O bot publica 1 vídeo/dia, bem abaixo do limite.

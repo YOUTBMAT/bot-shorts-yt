@@ -15,6 +15,7 @@ from services.media_service import _criar_media_manager
 from services.metricas import METRICAS_PATH, registrar_execucao
 from services.editorial import registrar_historico
 from services.notificacao_service import notificar_resultado
+from services.preflight_service import verificar_preflight
 from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini, ultimas_tentativas
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
@@ -273,5 +274,10 @@ def main(dry_run: Optional[bool] = None) -> None:
 
 if __name__ == "__main__":
     _parser = argparse.ArgumentParser(description=__doc__)
-    _parser.add_argument("--dry-run", action="store_true", help="roda até validar o vídeo, sem upload")
-    main(dry_run=True if _parser.parse_args().dry_run else None)
+    _modo = _parser.add_mutually_exclusive_group()
+    _modo.add_argument("--dry-run", action="store_true", help="roda até validar o vídeo, sem upload")
+    _modo.add_argument("--check", action="store_true", help="valida pré-requisitos sem gerar nem publicar")
+    _args = _parser.parse_args()
+    if _args.check:
+        raise SystemExit(0 if verificar_preflight() else 1)
+    main(dry_run=True if _args.dry_run else None)
