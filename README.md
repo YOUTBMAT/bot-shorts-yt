@@ -52,6 +52,7 @@ python -m unittest discover -s tests -v
 ```
 
 Nunca adicione credenciais ao repositório.
+`.env.example` lista as variáveis aceitas, mas o bot não carrega arquivos `.env` automaticamente; configure-as no ambiente do processo. Veja `docs/SETUP.md`.
 
 ## Documentação
 
