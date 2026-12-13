@@ -222,6 +222,12 @@ class EstadoPublicacaoTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "HH:MM"):
                 yt.calcular_publish_at()
 
+    def test_modo_padrao_agendado_e_public_exige_configuracao_explicita(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(yt.obter_modo_publicacao(), "scheduled")
+        with mock.patch.dict(os.environ, {yt.MODO_PUBLICACAO_ENV: "public"}):
+            self.assertEqual(yt.obter_modo_publicacao(), "public")
+
 
 if __name__ == "__main__":
     unittest.main()

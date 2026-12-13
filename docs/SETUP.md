@@ -34,7 +34,7 @@ Opcionais:
 - `TTS_VOICES_FALLBACK`: vozes Edge TTS reserva, separadas por vírgula. Padrão `pt-BR-FranciscaNeural`; valor vazio desativa a reserva.
 - `DRY_RUN`: `1`, `true` ou `yes` para não publicar.
 - `SHORTS_WEBHOOK_URL`: opcional; webhook compatível com payload JSON `content` (por exemplo, Discord) para avisos de sucesso/falha. Não envia durante `--dry-run`; falhas de notificação são avisadas no log sem interromper o pipeline.
-- `SHORTS_PUBLICATION_MODE`: `public`, `private` ou `scheduled`; padrão local `public`. O workflow usa `scheduled` por padrão.
+- `SHORTS_PUBLICATION_MODE`: `public`, `private` ou `scheduled`; padrão `scheduled`. Defina `public` explicitamente para upload público imediato. O workflow também usa `scheduled` por padrão.
 - `SHORTS_PUBLISH_TIME`: horário local `HH:MM` para o agendamento; padrão `18:00` em `America/Sao_Paulo`.
 - `SHORTS_PUBLISH_MIN_LEAD_HOURS`: antecedência mínima do agendamento; padrão `24`.
 

@@ -17,7 +17,7 @@ Um roteiro fica `EM_ANDAMENTO` em `estado_publicacao.json` quando o upload come�
 4. Faça commit do arquivo na branch principal.
 
 ## Publicação privada e agendada
-- O cron usa `scheduled`; no `workflow_dispatch`, escolha `scheduled`, `private` ou `public`. Localmente, `SHORTS_PUBLICATION_MODE` aceita os mesmos modos e o padrão continua `public`.
+- O cron usa `scheduled`; no `workflow_dispatch`, escolha `scheduled`, `private` ou `public`. Localmente, `SHORTS_PUBLICATION_MODE` aceita os mesmos modos e o padrão é `scheduled`; defina `public` explicitamente para upload público imediato.
 - `scheduled` envia o vídeo como privado com `publishAt` UTC, calculado para `SHORTS_PUBLISH_TIME` (padrão 18:00 em `America/Sao_Paulo`) e pelo menos `SHORTS_PUBLISH_MIN_LEAD_HOURS` no futuro (padrão 24 horas). H8 avisa com o link e os horários local e UTC.
 - `AGENDADO` e `PRIVADO` são estados terminais por hash, assim como `PUBLICADO`: executar de novo o mesmo roteiro não faz novo upload. Se o mesmo hash já estiver agendado no horário solicitado, o bot não envia outro vídeo; se o horário divergir, também bloqueia o upload e registra o conflito em `run_summary.json`.
 - Para vetar um agendamento, apague/cancele o vídeo pelo YouTube Studio; **não edite nem remova a entrada `AGENDADO`**. O estado continua sendo um bloqueio de idempotência e não é sincronizado com mudanças manuais no Studio. Para reenviar deliberadamente, primeiro confirme o cancelamento no Studio e só então reconcilie manualmente o hash.

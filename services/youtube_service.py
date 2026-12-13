@@ -61,7 +61,7 @@ class ResultadoPublicacao:
 
 
 def obter_modo_publicacao(modo: Optional[str] = None) -> str:
-    valor = (modo or os.environ.get(MODO_PUBLICACAO_ENV, "public")).strip().lower()
+    valor = (modo or os.environ.get(MODO_PUBLICACAO_ENV, "scheduled")).strip().lower()
     if valor not in MODOS_PUBLICACAO:
         raise ValueError(
             f"{MODO_PUBLICACAO_ENV} deve ser public, private ou scheduled (recebido: {valor!r})."
