@@ -274,7 +274,7 @@ class TestMontarFundoMultiploPoolLazy(unittest.TestCase):
     def test_pool_nao_e_buscado_quando_contextual_atende_todos_os_trechos(self):
         segmentos, palavras, grupos = self._cenario_2_trechos()
         manager = mock.MagicMock()
-        manager.escolher_video_contextual.side_effect = ["c1.mp4", "c2.mp4"]
+        manager.escolher_videos_contextuais.side_effect = [["c1.mp4"], ["c2.mp4"]]
 
         with mock.patch("services.video.composicao._preparar_clip_de_fundo", return_value=FakeClip()), mock.patch(
             "services.video.composicao._aplicar_ken_burns", side_effect=lambda clip, *a, **k: clip
@@ -291,7 +291,7 @@ class TestMontarFundoMultiploPoolLazy(unittest.TestCase):
     def test_pool_e_buscado_sob_demanda_quando_contextual_falha_num_trecho(self):
         segmentos, palavras, grupos = self._cenario_2_trechos()
         manager = mock.MagicMock()
-        manager.escolher_video_contextual.side_effect = ["c1.mp4", None]
+        manager.escolher_videos_contextuais.side_effect = [["c1.mp4"], []]
         manager.escolher_videos.return_value = ["reserva.mp4"]
 
         with mock.patch("services.video.composicao._preparar_clip_de_fundo", return_value=FakeClip()), mock.patch(
@@ -308,11 +308,36 @@ class TestMontarFundoMultiploPoolLazy(unittest.TestCase):
         )
         self.assertEqual(caminhos_usados, ["c1.mp4", "reserva.mp4"])
 
+    def test_segundo_contextual_e_tentado_antes_do_pool(self):
+        segmentos = [(0.0, 3.0)]
+        palavras = [_palavra("um", 0.0, 0.5, 0)]
+        manager = mock.MagicMock()
+        manager.escolher_videos_contextuais.return_value = ["c1.mp4", "c2.mp4"]
+        tentados = []
+
+        def preparar(caminho, *_args):
+            tentados.append(caminho)
+            if caminho == "c1.mp4":
+                raise FundoInvalidoError("região preta")
+            return FakeClip()
+
+        with mock.patch("services.video.composicao._preparar_clip_de_fundo", side_effect=preparar), mock.patch(
+            "services.video.composicao._aplicar_ken_burns", side_effect=lambda clip, *a, **k: clip
+        ), mock.patch("builtins.print"):
+            _, caminhos_usados = video_service._montar_fundo_multiplo(
+                segmentos, [], [], palavras, "roteiro", [], manager
+            )
+
+        self.assertEqual(tentados, ["c1.mp4", "c2.mp4"])
+        self.assertEqual(caminhos_usados, ["c2.mp4"])
+        manager.escolher_videos.assert_not_called()
+        manager.escolher_videos_fallback.assert_not_called()
+
     def test_pool_e_buscado_apenas_uma_vez_mesmo_com_varios_trechos_sem_contextual(self):
         segmentos = [(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)]
         palavras = [_palavra("um", 0.0, 0.5, 0)]
         manager = mock.MagicMock()
-        manager.escolher_video_contextual.return_value = None
+        manager.escolher_videos_contextuais.return_value = []
         manager.escolher_videos.return_value = ["reserva.mp4"]
 
         with mock.patch("services.video.composicao._preparar_clip_de_fundo", return_value=FakeClip()), mock.patch(
@@ -323,6 +348,77 @@ class TestMontarFundoMultiploPoolLazy(unittest.TestCase):
             video_service._montar_fundo_multiplo(segmentos, [], [], palavras, "roteiro", [], manager)
 
         manager.escolher_videos.assert_called_once()
+
+    def test_tenta_todos_contextuais_antes_do_pool_e_usa_fundo_local(self):
+        segmentos = [(0.0, 3.0)]
+        palavras = [_palavra("um", 0.0, 0.5, 0)]
+        manager = mock.MagicMock()
+        manager.escolher_videos_contextuais.return_value = ["contexto1.mp4", "contexto2.mp4"]
+        manager.escolher_videos.return_value = ["reserva.mp4"]
+        manager.escolher_videos_fallback.return_value = ["fundo.mp4"]
+        tentados = []
+
+        def preparar(caminho, *_args):
+            tentados.append(caminho)
+            if caminho != "fundo.mp4":
+                raise FundoInvalidoError("região preta")
+            return FakeClip()
+
+        with mock.patch("services.video.composicao._preparar_clip_de_fundo", side_effect=preparar), mock.patch(
+            "services.video.composicao._aplicar_ken_burns", side_effect=lambda clip, *a, **k: clip
+        ), mock.patch("builtins.print"):
+            _, caminhos_usados = video_service._montar_fundo_multiplo(
+                segmentos, [], [], palavras, "roteiro", [], manager
+            )
+
+        self.assertEqual(tentados, ["contexto1.mp4", "contexto2.mp4", "reserva.mp4", "fundo.mp4"])
+        self.assertEqual(caminhos_usados, ["fundo.mp4"])
+        manager.escolher_videos_fallback.assert_called_once_with(contexto="roteiro")
+
+    def test_primeiro_trecho_falha_depois_de_esgotar_pool_local(self):
+        segmentos = [(0.0, 3.0)]
+        palavras = [_palavra("um", 0.0, 0.5, 0)]
+        manager = mock.MagicMock()
+        manager.escolher_videos_contextuais.return_value = ["contexto1.mp4", "contexto2.mp4"]
+        manager.escolher_videos.return_value = ["reserva.mp4"]
+        manager.escolher_videos_fallback.return_value = ["local1.mp4", "fundo.mp4"]
+        tentados = []
+
+        def preparar(caminho, *_args):
+            tentados.append(caminho)
+            raise FundoInvalidoError("região preta")
+
+        with mock.patch("services.video.composicao._preparar_clip_de_fundo", side_effect=preparar), mock.patch(
+            "services.video.composicao._aplicar_ken_burns"
+        ) as ken_burns, mock.patch("builtins.print") as imprimir, self.assertRaises(FundoInvalidoError):
+            video_service._montar_fundo_multiplo(
+                segmentos, [], [], palavras, "roteiro", [], manager
+            )
+
+        self.assertEqual(
+            tentados, ["contexto1.mp4", "contexto2.mp4", "reserva.mp4", "local1.mp4", "fundo.mp4"]
+        )
+        ken_burns.assert_not_called()
+        self.assertTrue(any("provider fallback local" in str(chamada) for chamada in imprimir.call_args_list))
+
+    def test_pool_falho_reutiliza_ultimo_broll_valido_nos_trechos_seguinte(self):
+        segmentos, palavras, grupos = self._cenario_2_trechos()
+        manager = mock.MagicMock()
+        manager.escolher_videos_contextuais.side_effect = [["bom.mp4"], []]
+        manager.escolher_videos.side_effect = RuntimeError("fallback local vazio")
+
+        with mock.patch("services.video.composicao._preparar_clip_de_fundo", return_value=FakeClip()) as preparar, mock.patch(
+            "services.video.composicao._aplicar_ken_burns", side_effect=lambda clip, *a, **k: clip
+        ), mock.patch("services.video.composicao.concatenate_videoclips", side_effect=lambda clips, **kw: FakeClip()), mock.patch(
+            "builtins.print"
+        ):
+            _, caminhos_usados = video_service._montar_fundo_multiplo(
+                segmentos, [], grupos, palavras, "roteiro", [], manager
+            )
+
+        self.assertEqual(caminhos_usados, ["bom.mp4", "bom.mp4"])
+        self.assertEqual([chamada.args[0] for chamada in preparar.call_args_list], ["bom.mp4", "bom.mp4"])
+        manager.escolher_videos_fallback.assert_not_called()
 
     def test_sem_media_manager_e_pool_vazio_levanta_fundo_invalido_imediatamente(self):
         segmentos, palavras, grupos = self._cenario_2_trechos()

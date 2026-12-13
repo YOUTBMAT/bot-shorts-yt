@@ -189,7 +189,11 @@ class MediaManager:
             if candidato is None and self.provider_fallback is not None and self.provider_fallback is not self.provider:
                 try:
                     obtido = self._escolher_de(self.provider_fallback, contexto, excluir=ja_escolhidos)
-                except Exception:
+                except Exception as err:
+                    print(
+                        f"⚠️ Provedor de mídia fallback ({type(self.provider_fallback).__name__}) "
+                        f"falhou ao buscar B-rolls ({err})."
+                    )
                     obtido = None
                 if obtido is not None:
                     if obtido in ja_escolhidos:
@@ -208,6 +212,48 @@ class MediaManager:
             escolhidos.append(candidato)
 
         return escolhidos
+
+    def escolher_videos_fallback(self, contexto: Optional[str]) -> List[str]:
+        """Lista e valida todos os candidatos locais de último recurso, sem limite de tentativas."""
+        provider = self.provider_fallback
+        if provider is None or provider is self.provider:
+            provider = self.provider if isinstance(self.provider, LocalMediaProvider) else None
+        if provider is None:
+            return []
+        try:
+            candidatos = list(provider.listar_videos(contexto))
+        except Exception as err:
+            print(
+                f"⚠️ Provedor de mídia fallback ({type(provider).__name__}) falhou "
+                f"ao listar vídeos ({err})."
+            )
+            return []
+
+        validos: List[str] = []
+        vistos = set()
+        for candidato in candidatos:
+            if candidato.caminho in vistos:
+                continue
+            vistos.add(candidato.caminho)
+            try:
+                valido = provider.validar_video(candidato)
+            except Exception as err:
+                print(
+                    f"⚠️ Provedor de mídia fallback ({type(provider).__name__}) falhou "
+                    f"ao validar '{candidato.caminho}' ({err})."
+                )
+                continue
+            if valido:
+                self._origem[candidato.caminho] = provider
+                validos.append(candidato.caminho)
+            else:
+                print(
+                    f"⚠️ Vídeo '{candidato.caminho}' não passou na validação "
+                    f"via fallback {type(provider).__name__}."
+                )
+        if not validos:
+            print(f"⚠️ Provedor de mídia fallback ({type(provider).__name__}) sem vídeos válidos.")
+        return validos
 
     def _escolher_de(
         self, provider: MediaProvider, contexto: Optional[str], excluir: Optional[set] = None
@@ -252,13 +298,19 @@ class MediaManager:
     def escolher_video_contextual(
         self, texto: str, duracao_alvo: float, excluir: Optional[set] = None, contexto: str = ""
     ) -> Optional[str]:
+        candidatos = self.escolher_videos_contextuais(texto, duracao_alvo, excluir, contexto)
+        return candidatos[0] if candidatos else None
+
+    def escolher_videos_contextuais(
+        self, texto: str, duracao_alvo: float, excluir: Optional[set] = None, contexto: str = ""
+    ) -> List[str]:
         """Como `escolher_video()`, mas pede candidatos relevantes para um
         TRECHO específico (Fase 2 — B-roll contextual), não para o
         roteiro inteiro (`MediaProvider.listar_videos_contextual`).
 
         Ao contrário de `escolher_video()`/`escolher_videos()`, NUNCA
         levanta exceção: se nem o provider primário nem o de fallback
-        conseguirem nada, devolve `None` e quem chamou decide o próximo
+        conseguirem nada, devolve uma lista vazia e quem chamou decide o próximo
         passo (ver `_montar_fundo_multiplo()`, que cai para um pool de
         reserva ou reaproveita o último B-roll que funcionou — item 21
         da Fase 2: resiliência do pipeline é um requisito absoluto,
@@ -266,34 +318,44 @@ class MediaManager:
 
         `excluir` é só preferência de diversidade (item 10): candidatos
         nesse conjunto são despriorizados, nunca descartados — melhor
-        reutilizar um vídeo bom do que usar um irrelevante."""
+        reutilizar um vídeo bom do que usar um irrelevante. Retorna todos
+        os candidatos validados na ordem de relevância para que a composição
+        possa aplicar sua validação visual antes de consultar o pool geral."""
         excluir = excluir or set()
-        candidato = self._tentar_contextual(self.provider, texto, duracao_alvo, excluir, contexto)
-        if candidato is not None:
-            return candidato
+        candidatos = self._tentar_contextuais(self.provider, texto, duracao_alvo, excluir, contexto)
+        if candidatos:
+            return candidatos
 
         if self.provider_fallback is not None and self.provider_fallback is not self.provider:
             print(
                 f"⚠️ Provedor de mídia primário ({type(self.provider).__name__}) sem candidato "
                 f"contextual para este trecho; tentando {type(self.provider_fallback).__name__}."
             )
-            candidato = self._tentar_contextual(self.provider_fallback, texto, duracao_alvo, excluir, contexto)
-            if candidato is not None:
-                return candidato
+            candidatos = self._tentar_contextuais(
+                self.provider_fallback, texto, duracao_alvo, excluir, contexto
+            )
+            if candidatos:
+                return candidatos
 
         self._fallbacks.append({"trecho": (texto or "")[:120], "motivo": "sem candidato relevante; fundo neutro", "em": time.time()})
-        return None
+        return []
 
     def _tentar_contextual(
         self, provider: MediaProvider, texto: str, duracao_alvo: float, excluir: set, contexto: str = ""
     ) -> Optional[str]:
+        candidatos = self._tentar_contextuais(provider, texto, duracao_alvo, excluir, contexto)
+        return candidatos[0] if candidatos else None
+
+    def _tentar_contextuais(
+        self, provider: MediaProvider, texto: str, duracao_alvo: float, excluir: set, contexto: str = ""
+    ) -> List[str]:
         try:
             candidatos = list(provider.listar_videos_contextual(texto, duracao_alvo, excluir, contexto=contexto))
         except Exception as err:
             print(f"⚠️ {type(provider).__name__} falhou ao buscar B-roll contextual ({err}).")
-            return None
+            return []
         if not candidatos:
-            return None
+            return []
 
         no_historico = set(self._historico)
         # Preserva a ordem de RELEVÂNCIA que o provider já calculou (score
@@ -309,17 +371,19 @@ class MediaManager:
             reverse=True,
         )
 
-        tentativas = 0
+        caminhos: List[str] = []
+        vistos = set()
         for candidato in ordem:
-            if tentativas >= MEDIA_MAX_TENTATIVAS:
-                break
-            tentativas += 1
+            if candidato.caminho in vistos:
+                continue
+            vistos.add(candidato.caminho)
             if provider.validar_video(candidato):
                 self._origem[candidato.caminho] = provider
-                return candidato.caminho
+                caminhos.append(candidato.caminho)
+                continue
             print(f"⚠️ Vídeo '{candidato.caminho}' não passou na validação; tentando outro.")
 
-        return None
+        return caminhos
 
     def escolher_imagem(self) -> str:
         """Preparado para uso futuro — ainda não consumido pelo pipeline
