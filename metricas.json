@@ -235,6 +235,37 @@
         ]
       },
       "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/49073248380"
+    },
+    {
+      "data": "2026-12-13T06:17:41+00:00",
+      "resultado": "dry-run",
+      "dry_run": true,
+      "etapa_falha": null,
+      "categoria": null,
+      "duracao_total_s": 669.0,
+      "duracoes_s": {
+        "🧠 Gemini": 366.37,
+        "🎙 Narração (TTS)": 4.54,
+        "🎬 Render": 277.87
+      },
+      "etapas_ok": [
+        "🧠 Gemini",
+        "🎙 Narração (TTS)",
+        "🎬 Render"
+      ],
+      "fallback_midia": false,
+      "qa": {
+        "resultado": "aprovado",
+        "erros": [],
+        "intervalos_pretos": [
+          {
+            "inicio_s": 0.0,
+            "fim_s": 0.15,
+            "duracao_s": 0.15
+          }
+        ]
+      },
+      "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/49074639850"
     }
   ]
 }
