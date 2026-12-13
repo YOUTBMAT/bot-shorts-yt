@@ -40,6 +40,7 @@ class MediaManager:
         # Pexels), sem o chamador precisar saber a origem.
         self._origem: Dict[str, MediaProvider] = {}
         self.usados_nesta_execucao: List[str] = []
+        self.caminhos_pendentes: List[str] = []
         self.timeline_broll: List[dict] = []
 
     # --- histórico / diversidade (inalterado desde a Fase 5) --------------
@@ -104,6 +105,20 @@ class MediaManager:
         histórico como se tivesse sido usada de verdade."""
         self._registrar_uso(caminho)
         self.usados_nesta_execucao.append(caminho)
+
+    def registrar_usos_pendentes(self, caminhos: List[str]) -> None:
+        """Mantém proveniência da renderização em memória até o QA decidir o commit."""
+        self.caminhos_pendentes = list(caminhos)
+        self.usados_nesta_execucao = list(caminhos)
+
+    def confirmar_usos_pendentes(self) -> None:
+        """Persiste os fundos e fallbacks de uma renderização aprovada pelo QA."""
+        if not self.caminhos_pendentes:
+            return
+        self._historico.extend(self.caminhos_pendentes)
+        self._historico = self._historico[-MEDIA_HISTORICO_TAMANHO:]
+        self._salvar_historico()
+        self.caminhos_pendentes = []
 
     # --- escolha ------------------------------------------------------------
     def escolher_video(self, contexto: Optional[str] = None) -> str:
@@ -267,7 +282,6 @@ class MediaManager:
                 return candidato
 
         self._fallbacks.append({"trecho": (texto or "")[:120], "motivo": "sem candidato relevante; fundo neutro", "em": time.time()})
-        self._salvar_historico()
         return None
 
     def _tentar_contextual(

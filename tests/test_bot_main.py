@@ -7,6 +7,8 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 import bot_main
+from services.media.constantes import VERSAO_ARQUIVOS_ESTADO
+from tests._helpers import FakeMediaProvider, media_service
 
 
 class BotMainTest(unittest.TestCase):
@@ -56,6 +58,42 @@ class BotMainTest(unittest.TestCase):
             finally:
                 self.out = buf.getvalue()
 
+    def _rodar_com_historico_de_midia(self, dry_run, qa_aprovado):
+        caminho_historico = os.path.join(self.tmp.name, "media_history.json")
+        conteudo_inicial = {
+            "versao": VERSAO_ARQUIVOS_ESTADO,
+            "itens": ["anterior.mp4"],
+            "fallbacks": [],
+        }
+        with open(caminho_historico, "w", encoding="utf-8") as arquivo:
+            json.dump(conteudo_inicial, arquivo)
+        with open(caminho_historico, "rb") as arquivo:
+            bytes_iniciais = arquivo.read()
+
+        manager = media_service.MediaManager(
+            provider=FakeMediaProvider(), arquivo_historico=caminho_historico
+        )
+        self.m["_criar_media_manager"].return_value = manager
+
+        def render(*_args, **_kwargs):
+            manager._fallbacks.append({
+                "trecho": "trecho sem candidato contextual",
+                "motivo": "sem candidato relevante",
+                "em": 1,
+            })
+            manager.registrar_usos_pendentes(["broll.mp4"])
+            return "out.mp4"
+
+        self.m["escolher_fundo_e_criar_video"].side_effect = render
+        self.m["validar_video_final"].return_value = qa_aprovado
+        try:
+            self._run(dry_run=dry_run)
+        except SystemExit:
+            if qa_aprovado:
+                raise
+
+        return caminho_historico, bytes_iniciais
+
     def test_padrao_faz_upload(self):
         with mock.patch.dict(os.environ, {"DRY_RUN": ""}):
             self._run()
@@ -71,6 +109,24 @@ class BotMainTest(unittest.TestCase):
         self._run(dry_run=True)
         self.m["registrar_historico"].assert_not_called()
         self.m["notificar_resultado"].assert_not_called()
+
+    def test_dry_run_nao_altera_historico_de_midia(self):
+        caminho, bytes_iniciais = self._rodar_com_historico_de_midia(dry_run=True, qa_aprovado=True)
+        with open(caminho, "rb") as arquivo:
+            self.assertEqual(arquivo.read(), bytes_iniciais)
+
+    def test_qa_reprovado_nao_altera_historico_de_midia(self):
+        caminho, bytes_iniciais = self._rodar_com_historico_de_midia(dry_run=False, qa_aprovado=False)
+        with open(caminho, "rb") as arquivo:
+            self.assertEqual(arquivo.read(), bytes_iniciais)
+        self.m["fazer_upload_youtube"].assert_not_called()
+
+    def test_run_real_com_qa_aprovado_grava_historico_de_midia(self):
+        caminho, _ = self._rodar_com_historico_de_midia(dry_run=False, qa_aprovado=True)
+        with open(caminho, encoding="utf-8") as arquivo:
+            historico = json.load(arquivo)
+        self.assertEqual(historico["itens"][-1], "broll.mp4")
+        self.assertEqual(historico["fallbacks"][-1]["trecho"], "trecho sem candidato contextual")
 
     def test_upload_falho_nao_grava_historico(self):
         self.m["fazer_upload_youtube"].side_effect = RuntimeError("x")

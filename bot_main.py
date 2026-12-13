@@ -263,6 +263,8 @@ def main(dry_run: Optional[bool] = None) -> None:
             erro = ValueError("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
             _registrar_etapa("✅ Validação", "falha", 0.0, erro)
             raise erro
+        if not dry_run:
+            media_manager.confirmar_usos_pendentes()
         plano_publicacao = criar_plano_publicacao(
             titulo,
             roteiro,

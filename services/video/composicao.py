@@ -202,9 +202,8 @@ def _montar_fundo_multiplo(
 
     Retorna o clip de fundo final (mesma duração da soma dos trechos) e a
     lista de caminhos REALMENTE usados — usada por
-    `escolher_fundo_e_criar_video()` para só confirmar no histórico
-    (`MediaManager.confirmar_uso()`) os vídeos que de fato entraram no
-    Short publicado."""
+    `escolher_fundo_e_criar_video()` para manter a proveniência em memória
+    até o vídeo passar pelo QA."""
     # (Fase 2.1.1 → correção B/C) `caminhos_disponiveis` deixou de ser uma
     # pré-condição obrigatória aqui: desde que `escolher_fundo_e_criar_video()`
     # não busca mais o pool de reserva antecipadamente (para não gastar o
@@ -365,7 +364,7 @@ def _montar_fundo_multiplo(
 def escolher_fundo_e_criar_video(
     roteiro: str, caminho_audio: str, media_manager: MediaManager
 ) -> str:
-    """Renderiza com mídia contextual e confirma apenas os fundos utilizados."""
+    """Renderiza com mídia contextual e deixa o histórico pendente para o QA."""
     ultimo_erro: Optional[Exception] = None
 
     for tentativa in range(1, MEDIA_MAX_TENTATIVAS + 1):
@@ -380,8 +379,7 @@ def escolher_fundo_e_criar_video(
                 f"tentativa {tentativa}/{MEDIA_MAX_TENTATIVAS}."
             )
         else:
-            for caminho in caminhos_usados:
-                media_manager.confirmar_uso(caminho)
+            media_manager.registrar_usos_pendentes(caminhos_usados)
             return caminho_saida
 
     raise RuntimeError(
@@ -416,8 +414,7 @@ def criar_video(
     disponíveis).
 
     Retorna `(caminho_do_arquivo_final, caminhos_de_fundo_realmente_usados)`
-    — o segundo item é repassado a `MediaManager.confirmar_uso()` para só
-    marcar no histórico os vídeos que de fato entraram no Short publicado.
+    — o segundo item é mantido em memória até o QA aprovar o vídeo.
     """
     print("🎬 [3/4] Montando vídeo final com legendas dinâmicas e design pro...")
 
