@@ -40,6 +40,7 @@ class MediaManager:
         # Pexels), sem o chamador precisar saber a origem.
         self._origem: Dict[str, MediaProvider] = {}
         self.usados_nesta_execucao: List[str] = []
+        self.timeline_broll: List[dict] = []
 
     # --- histórico / diversidade (inalterado desde a Fase 5) --------------
     def _carregar_historico(self) -> List[str]:

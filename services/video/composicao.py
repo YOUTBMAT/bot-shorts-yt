@@ -225,6 +225,7 @@ def _montar_fundo_multiplo(
 
     clips_segmento: List[VideoClip] = []
     caminhos_usados: List[str] = []
+    timeline_broll: List[dict] = []
     ultimo_caminho_ok: Optional[str] = None
     indice_pool = 0
 
@@ -314,6 +315,12 @@ def _montar_fundo_multiplo(
             clips_para_fechar.append(clip_segmento)
             clips_segmento.append(clip_segmento)
             caminhos_usados.append(caminho)
+            timeline_broll.append({
+                "trecho": indice_segmento + 1,
+                "inicio_s": inicio,
+                "fim_s": fim,
+                "caminho": caminho,
+            })
             ultimo_caminho_ok = caminho
 
         if candidato_ok is None:
@@ -333,6 +340,12 @@ def _montar_fundo_multiplo(
             clips_para_fechar.append(clip_segmento)
             clips_segmento.append(clip_segmento)
             caminhos_usados.append(ultimo_caminho_ok)
+            timeline_broll.append({
+                "trecho": indice_segmento + 1,
+                "inicio_s": inicio,
+                "fim_s": fim,
+                "caminho": ultimo_caminho_ok,
+            })
 
     if not clips_segmento:
         raise FundoInvalidoError("❌ Nenhum trecho de B-roll pôde ser montado.")
@@ -344,6 +357,8 @@ def _montar_fundo_multiplo(
         clips_para_fechar.append(fundo_dinamico)
 
     print(f"🎞️ Fundo montado com {len(clips_segmento)} trecho(s) de B-roll.")
+    if media_manager is not None:
+        media_manager.timeline_broll = timeline_broll
     return fundo_dinamico, caminhos_usados
 
 

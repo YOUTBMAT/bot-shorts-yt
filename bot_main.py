@@ -259,7 +259,7 @@ def main(dry_run: Optional[bool] = None) -> None:
         video_path = _rodar_etapa(
             "🎬 Render", tempos, escolher_fundo_e_criar_video, roteiro, audio_path, media_manager
         )
-        if not validar_video_final(video_path):
+        if not validar_video_final(video_path, media_manager.timeline_broll):
             erro = ValueError("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
             _registrar_etapa("✅ Validação", "falha", 0.0, erro)
             raise erro
