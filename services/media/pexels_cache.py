@@ -7,6 +7,8 @@ from typing import Dict, List, Optional
 from models.media import ArquivoEstadoInvalidoError, MediaItem, escrever_json_atomico, ler_json_versionado
 from services.media.constantes import CACHE_TTL_HOURS, MEDIA_FALLBACKS_TAMANHO, PEXELS_LICENCA, VERSAO_ARQUIVOS_ESTADO
 
+BLACK_INTERVAL_CACHE_VERSION = 1
+
 
 class PexelsCacheMixin:
     """Metadata em disco, validade do cache, proveniência e limpeza. Usa atributos definidos em `PexelsMediaProvider.__init__`."""
@@ -18,6 +20,7 @@ class PexelsCacheMixin:
         Arquivo corrompido/versão futura levanta erro claro (nada de cache vazio silencioso)."""
         dados, versao = ler_json_versionado(self.metadata_path, "Pexels cache", VERSAO_ARQUIVOS_ESTADO)
         self._fallbacks = []
+        self._analises_pretos: Dict[str, dict] = {}
         if dados is None:
             return {}
         if not isinstance(dados, dict):
@@ -30,6 +33,13 @@ class PexelsCacheMixin:
                 raise ArquivoEstadoInvalidoError(f"Pexels cache: campo 'videos' inválido em '{self.metadata_path}'.")
             fallbacks = dados.get("fallbacks", [])
             self._fallbacks = [f for f in fallbacks if isinstance(f, dict)] if isinstance(fallbacks, list) else []
+            analises = dados.get("analises_pretos", {})
+            if isinstance(analises, dict):
+                self._analises_pretos = {
+                    str(video_id): analise
+                    for video_id, analise in analises.items()
+                    if isinstance(analise, dict)
+                }
         return {video_id: entrada for video_id, entrada in videos.items() if isinstance(entrada, dict)}
 
     def _salvar_metadata(self) -> None:
@@ -42,6 +52,7 @@ class PexelsCacheMixin:
                     "versao": VERSAO_ARQUIVOS_ESTADO,
                     "videos": self._metadata,
                     "fallbacks": getattr(self, "_fallbacks", [])[-MEDIA_FALLBACKS_TAMANHO:],
+                    "analises_pretos": getattr(self, "_analises_pretos", {}),
                 },
             )
         except OSError as err:
@@ -79,6 +90,54 @@ class PexelsCacheMixin:
         for entrada in self._metadata.values():
             if entrada.get("caminho") == caminho and isinstance(entrada.get("fonte"), dict):
                 return entrada["fonte"]
+        return None
+
+    def obter_analise_pretos(self, caminho: str, duracao: float) -> Optional[List[dict]]:
+        video_id = self._video_id_para_caminho(caminho)
+        if video_id is None:
+            return None
+        analise = getattr(self, "_analises_pretos", {}).get(video_id)
+        if not isinstance(analise, dict):
+            return None
+        try:
+            stat = os.stat(caminho)
+            valida = (
+                analise.get("versao") == BLACK_INTERVAL_CACHE_VERSION
+                and analise.get("largura") == 160
+                and analise.get("d") == 0.1
+                and analise.get("pix_th") == 0.10
+                and analise.get("duracao_s") == round(duracao, 3)
+                and analise.get("tamanho") == stat.st_size
+                and analise.get("mtime_ns") == stat.st_mtime_ns
+                and isinstance(analise.get("intervalos"), list)
+            )
+        except OSError:
+            return None
+        return analise["intervalos"] if valida else None
+
+    def salvar_analise_pretos(self, caminho: str, duracao: float, intervalos: List[dict]) -> None:
+        video_id = self._video_id_para_caminho(caminho)
+        if video_id is None:
+            return
+        stat = os.stat(caminho)
+        if not hasattr(self, "_analises_pretos"):
+            self._analises_pretos = {}
+        self._analises_pretos[video_id] = {
+            "versao": BLACK_INTERVAL_CACHE_VERSION,
+            "largura": 160,
+            "d": 0.1,
+            "pix_th": 0.10,
+            "duracao_s": round(duracao, 3),
+            "tamanho": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+            "intervalos": intervalos,
+        }
+        self._salvar_metadata()
+
+    def _video_id_para_caminho(self, caminho: str) -> Optional[str]:
+        for video_id, entrada in self._metadata.items():
+            if entrada.get("caminho") == caminho:
+                return str(video_id)
         return None
 
     def _caminho_dentro_do_cache(self, caminho: object) -> Optional[str]:

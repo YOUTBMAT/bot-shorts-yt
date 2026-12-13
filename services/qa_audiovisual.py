@@ -25,6 +25,8 @@ DURACAO_LIMITE: Tuple[float, float] = (1.0, 180.0)  # fora disso: erro (fixo)
 FPS_FAIXA_PADRAO: Tuple[float, float] = (24.0, 60.0)  # QA_FPS_MIN/MAX
 PRETO_MAX_CONTINUO_PADRAO: float = 1.0  # QA_PRETO_MAX_S
 PRETO_MAX_FRACAO_PADRAO: float = 0.10  # QA_PRETO_MAX_FRACAO
+BLACKDETECT_D_PADRAO: float = 0.1
+BLACKDETECT_PIX_TH_PADRAO: float = 0.10
 SILENCIO_MAX_CONTINUO_PADRAO: float = 2.0  # QA_SILENCIO_MAX_S
 CLIPPING_DB: float = -0.1
 # Margens padrão (frações da tela); o video_service passa as suas.
@@ -219,6 +221,23 @@ def _probe(caminho: str) -> dict:
     return json.loads(r.stdout)
 
 
+def detectar_intervalos_pretos(caminho: str, duracao: float) -> List[dict]:
+    """Detecta regiões pretas no vídeo reduzido, ignorando áudio."""
+    filtro = (
+        f"scale=160:-2,blackdetect=d={BLACKDETECT_D_PADRAO:.1f}:"
+        f"pix_th={BLACKDETECT_PIX_TH_PADRAO:.2f}"
+    )
+    resultado = _rodar([
+        "ffmpeg", "-hide_banner", "-nostats", "-i", caminho,
+        "-an", "-vf", filtro, "-f", "null", "-",
+    ])
+    if resultado.returncode != 0:
+        raise RuntimeError(resultado.stderr.strip() or "ffmpeg blackdetect falhou")
+    return parse_intervalos_detalhados(
+        resultado.stderr, "black_start", "black_end", "black_duration", duracao
+    )
+
+
 def _filtrar(caminho: str, flag: str, filtro: str) -> str:
     return _rodar(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, flag, filtro, "-f", "null", "-"]).stderr
 
@@ -280,7 +299,10 @@ def _checar_conteudo(
     if r.returncode != 0 or linhas:
         erros.append(f"falha de decodificação: {' | '.join(linhas)[:200]}")
     intervalos_pretos = parse_intervalos_detalhados(
-        _filtrar(caminho, "-vf", "blackdetect=d=0.1:pix_th=0.10"),
+        _filtrar(
+            caminho, "-vf",
+            f"blackdetect=d={BLACKDETECT_D_PADRAO:.1f}:pix_th={BLACKDETECT_PIX_TH_PADRAO:.2f}",
+        ),
         "black_start", "black_end", "black_duration", duracao,
     )
     intervalos_pretos = _associar_trechos_broll(intervalos_pretos, timeline_broll)

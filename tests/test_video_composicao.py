@@ -4,7 +4,7 @@ import random
 import unittest
 from unittest import mock
 
-from tests._helpers import FakeClip, FundoInvalidoError, _palavra, video_service  # noqa: E402
+from tests._helpers import FakeClip, FundoInvalidoError, _palavra, media_service, video_service  # noqa: E402
 
 
 
@@ -26,6 +26,8 @@ class TestPrepararClipDeFundo(unittest.TestCase):
         ), mock.patch("services.video.composicao.os.path.exists", return_value=True), mock.patch(
             "services.video.composicao._verificar_fundo_saudavel"
         ), mock.patch(
+            "services.qa_audiovisual.detectar_intervalos_pretos", return_value=[]
+        ), mock.patch(
             "services.video.composicao._redimensionar_para_vertical", side_effect=lambda c: c
         ):
             resultado = video_service._preparar_clip_de_fundo("curto.mp4", duracao_alvo=10.0, clips_para_fechar=[])
@@ -41,6 +43,8 @@ class TestPrepararClipDeFundo(unittest.TestCase):
             "services.video.composicao.concatenate_videoclips"
         ) as mock_concat, mock.patch("services.video.composicao.os.path.exists", return_value=True), mock.patch(
             "services.video.composicao._verificar_fundo_saudavel"
+        ), mock.patch(
+            "services.qa_audiovisual.detectar_intervalos_pretos", return_value=[]
         ), mock.patch(
             "services.video.composicao._redimensionar_para_vertical", side_effect=lambda c: c
         ):
@@ -62,6 +66,70 @@ class TestPrepararClipDeFundo(unittest.TestCase):
             with self.assertRaises(FundoInvalidoError):
                 video_service._preparar_clip_de_fundo("nao_existe.mp4", duracao_alvo=5.0, clips_para_fechar=[])
 
+    def test_preto_no_meio_recorta_em_janela_limpa_com_margem(self):
+        clip = FakeClip(duration=10.0)
+        with mock.patch("services.video.composicao.VideoFileClip", return_value=clip), mock.patch(
+            "services.video.composicao.os.path.exists", return_value=True
+        ), mock.patch("services.video.composicao._verificar_fundo_saudavel"), mock.patch(
+            "services.qa_audiovisual.detectar_intervalos_pretos",
+            return_value=[{"inicio_s": 4.0, "fim_s": 5.0, "duracao_s": 1.0}],
+        ), mock.patch(
+            "services.video.composicao._redimensionar_para_vertical", side_effect=lambda c: c
+        ):
+            resultado = video_service._preparar_clip_de_fundo(
+                "clip.mp4", duracao_alvo=4.0, clips_para_fechar=[]
+            )
+
+        self.assertAlmostEqual(clip.subclip_chamado_com[0], 5.2)
+        self.assertAlmostEqual(clip.subclip_chamado_com[1], 9.2)
+        self.assertAlmostEqual(resultado.duration, 4.0)
+
+    def test_rejeita_clipe_sem_janela_limpa_suficiente(self):
+        with mock.patch("services.video.composicao.VideoFileClip", return_value=FakeClip(duration=10.0)), mock.patch(
+            "services.video.composicao.os.path.exists", return_value=True
+        ), mock.patch("services.video.composicao._verificar_fundo_saudavel"), mock.patch(
+            "services.qa_audiovisual.detectar_intervalos_pretos",
+            return_value=[{"inicio_s": 2.0, "fim_s": 8.0, "duracao_s": 6.0}],
+        ):
+            with self.assertRaisesRegex(FundoInvalidoError, "não tem janela limpa"):
+                video_service._preparar_clip_de_fundo(
+                    "clip-ruim.mp4", duracao_alvo=5.0, clips_para_fechar=[]
+                )
+
+    def test_analise_cacheada_por_video_id_nao_roda_blackdetect_duas_vezes(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho = os.path.join(pasta, "123.mp4")
+            metadata = os.path.join(pasta, "metadata.json")
+            with open(caminho, "wb") as arquivo:
+                arquivo.write(b"fake video")
+            provider = media_service.PexelsMediaProvider.__new__(media_service.PexelsMediaProvider)
+            provider.cache_dir = pasta
+            provider.metadata_path = metadata
+            provider._metadata = {"123": {"caminho": caminho}}
+            provider._fallbacks = []
+            provider._analises_pretos = {}
+            manager = media_service.MediaManager(
+                provider=provider, provider_fallback=None, arquivo_historico=os.path.join(pasta, "history.json")
+            )
+            clip = FakeClip(duration=10.0)
+            intervalos = [{"inicio_s": 4.0, "fim_s": 5.0, "duracao_s": 1.0}]
+            with mock.patch("services.video.composicao.VideoFileClip", return_value=clip), mock.patch(
+                "services.video.composicao.os.path.exists", side_effect=lambda item: item == caminho
+            ), mock.patch("services.video.composicao._verificar_fundo_saudavel"), mock.patch(
+                "services.qa_audiovisual.detectar_intervalos_pretos", return_value=intervalos
+            ) as detectar, mock.patch(
+                "services.video.composicao._redimensionar_para_vertical", side_effect=lambda c: c
+            ):
+                for _ in range(2):
+                    video_service._preparar_clip_de_fundo(
+                        caminho, duracao_alvo=4.0, clips_para_fechar=[], media_manager=manager
+                    )
+
+            detectar.assert_called_once_with(caminho, 10.0)
+            self.assertEqual(manager.obter_analise_pretos(caminho, 10.0), intervalos)
 
 
 
@@ -332,6 +400,28 @@ class TestMontarFundoMultiploPoolLazy(unittest.TestCase):
         self.assertEqual(caminhos_usados, ["c2.mp4"])
         manager.escolher_videos.assert_not_called()
         manager.escolher_videos_fallback.assert_not_called()
+
+    def test_clipe_sem_janela_limpa_e_descartado_para_tentar_proximo_contextual(self):
+        manager = mock.MagicMock()
+        manager.escolher_videos_contextuais.return_value = ["sem_janela.mp4", "limpo.mp4"]
+        tentados = []
+
+        def preparar(caminho, *_args):
+            tentados.append(caminho)
+            if caminho == "sem_janela.mp4":
+                raise FundoInvalidoError("não tem janela limpa")
+            return FakeClip()
+
+        with mock.patch("services.video.composicao._preparar_clip_de_fundo", side_effect=preparar), mock.patch(
+            "services.video.composicao._aplicar_ken_burns", side_effect=lambda clip, *a, **k: clip
+        ), mock.patch("builtins.print"):
+            _, usados = video_service._montar_fundo_multiplo(
+                [(0.0, 3.0)], [], [], [_palavra("tema", 0.0, 0.5, 0)], "roteiro", [], manager
+            )
+
+        self.assertEqual(tentados, ["sem_janela.mp4", "limpo.mp4"])
+        self.assertEqual(usados, ["limpo.mp4"])
+        manager.escolher_videos.assert_not_called()
 
     def test_pool_e_buscado_apenas_uma_vez_mesmo_com_varios_trechos_sem_contextual(self):
         segmentos = [(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)]

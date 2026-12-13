@@ -102,7 +102,10 @@ def _definir_segmentos_broll(
 
 
 def _preparar_clip_de_fundo(
-    caminho: str, duracao_alvo: float, clips_para_fechar: List
+    caminho: str,
+    duracao_alvo: float,
+    clips_para_fechar: List,
+    media_manager: Optional["MediaManager"] = None,
 ) -> VideoFileClip:
     """Abre um único vídeo de fundo e o prepara para entrar num trecho de
     B-roll: valida existência/abertura, dá loop se for mais curto que
@@ -127,6 +130,38 @@ def _preparar_clip_de_fundo(
 
     _verificar_fundo_saudavel(clip, caminho)
 
+    from services import qa_audiovisual as qa
+
+    intervalos_pretos = (
+        media_manager.obter_analise_pretos(caminho, clip.duration)
+        if media_manager is not None
+        else None
+    )
+    if intervalos_pretos is None:
+        intervalos_pretos = qa.detectar_intervalos_pretos(caminho, clip.duration)
+        if media_manager is not None:
+            media_manager.salvar_analise_pretos(caminho, clip.duration, intervalos_pretos)
+
+    if intervalos_pretos:
+        janelas_limpas = _janelas_sem_preto(clip.duration, intervalos_pretos)
+        janelas_que_cobrem_trecho = [
+            (inicio, fim) for inicio, fim in janelas_limpas if fim - inicio >= duracao_alvo
+        ]
+        if not janelas_que_cobrem_trecho:
+            raise FundoInvalidoError(
+                f"❌ Vídeo de fundo '{caminho}' não tem janela limpa de "
+                f"{duracao_alvo:.2f}s após margem de 0.2s das regiões pretas."
+            )
+        inicio_janela, fim_janela = max(
+            janelas_que_cobrem_trecho, key=lambda janela: janela[1] - janela[0]
+        )
+        ponto_inicial = inicio_janela + _escolher_ponto_de_corte_temporal(
+            fim_janela - inicio_janela, duracao_alvo
+        )
+        return _redimensionar_para_vertical(
+            clip.subclip(ponto_inicial, ponto_inicial + duracao_alvo)
+        )
+
     if clip.duration < duracao_alvo:
         num_loops = math.ceil(duracao_alvo / clip.duration)
         clip_loop = concatenate_videoclips([clip] * num_loops)
@@ -137,6 +172,33 @@ def _preparar_clip_de_fundo(
     clip = clip.subclip(ponto_inicial, ponto_inicial + duracao_alvo)
     clip = _redimensionar_para_vertical(clip)
     return clip
+
+
+def _janelas_sem_preto(duracao: float, intervalos_pretos: List[dict]) -> List[Tuple[float, float]]:
+    margem = 0.2
+    intervalos = sorted(
+        (
+            max(0.0, float(intervalo["inicio_s"]) - margem),
+            min(duracao, float(intervalo["fim_s"]) + margem),
+        )
+        for intervalo in intervalos_pretos
+    )
+    mesclados: List[Tuple[float, float]] = []
+    for inicio, fim in intervalos:
+        if mesclados and inicio <= mesclados[-1][1]:
+            mesclados[-1] = (mesclados[-1][0], max(mesclados[-1][1], fim))
+        else:
+            mesclados.append((inicio, fim))
+
+    limpas: List[Tuple[float, float]] = []
+    cursor = 0.0
+    for inicio, fim in mesclados:
+        if inicio > cursor:
+            limpas.append((cursor, inicio))
+        cursor = max(cursor, fim)
+    if cursor < duracao:
+        limpas.append((cursor, duracao))
+    return limpas
 
 
 def _escolher_ponto_de_corte_temporal(duracao_origem: float, duracao_alvo: float) -> float:
@@ -356,7 +418,9 @@ def _montar_fundo_multiplo(
             caminhos_tentados.add(caminho)
 
             try:
-                clip_bruto = _preparar_clip_de_fundo(caminho, duracao_segmento, clips_para_fechar)
+                clip_bruto = _preparar_clip_de_fundo(
+                    caminho, duracao_segmento, clips_para_fechar, media_manager
+                )
             except FundoInvalidoError as err:
                 ultima_falha = err
                 if media_manager is not None:
@@ -396,7 +460,9 @@ def _montar_fundo_multiplo(
                 f"⚠️ Reaproveitando o último B-roll válido ('{ultimo_caminho_ok}') "
                 f"para o trecho {indice_segmento + 1}/{len(segmentos)}."
             )
-            clip_bruto = _preparar_clip_de_fundo(ultimo_caminho_ok, duracao_segmento, clips_para_fechar)
+            clip_bruto = _preparar_clip_de_fundo(
+                ultimo_caminho_ok, duracao_segmento, clips_para_fechar, media_manager
+            )
             clip_segmento = _aplicar_ken_burns(
                 clip_bruto, duracao_segmento, pontos_locais, eh_hook=(indice_segmento == 0)
             )

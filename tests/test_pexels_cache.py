@@ -11,6 +11,29 @@ from tests._helpers import _media_item, media_service  # noqa: E402
 
 
 class TestPexelsCacheFiles(unittest.TestCase):
+    def test_analise_de_pretos_persiste_por_video_id_no_metadata(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            caminho_video = os.path.join(pasta, "123.mp4")
+            caminho_metadata = os.path.join(pasta, "metadata.json")
+            with open(caminho_video, "wb") as arquivo:
+                arquivo.write(b"video")
+
+            provider = media_service.PexelsMediaProvider.__new__(media_service.PexelsMediaProvider)
+            provider.cache_dir = pasta
+            provider.metadata_path = caminho_metadata
+            provider._metadata = {"123": {"caminho": caminho_video}}
+            provider._fallbacks = []
+            provider._analises_pretos = {}
+            intervalos = [{"inicio_s": 1.0, "fim_s": 2.0, "duracao_s": 1.0}]
+            provider.salvar_analise_pretos(caminho_video, 5.0, intervalos)
+
+            recarregado = media_service.PexelsMediaProvider.__new__(media_service.PexelsMediaProvider)
+            recarregado.cache_dir = pasta
+            recarregado.metadata_path = caminho_metadata
+            recarregado._metadata = recarregado._carregar_metadata()
+
+            self.assertEqual(recarregado.obter_analise_pretos(caminho_video, 5.0), intervalos)
+
     def test_download_grava_em_blocos_em_vez_de_ler_o_video_inteiro(self):
         provider = media_service.PexelsMediaProvider.__new__(media_service.PexelsMediaProvider)
         resposta = mock.MagicMock()

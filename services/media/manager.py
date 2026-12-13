@@ -86,6 +86,18 @@ class MediaManager:
             resultado.append(fonte or {"fonte": "local", "caminho": caminho})
         return resultado
 
+    def obter_analise_pretos(self, caminho: str, duracao: float) -> Optional[List[dict]]:
+        for provider in (self.provider, self.provider_fallback):
+            if isinstance(provider, PexelsMediaProvider):
+                return provider.obter_analise_pretos(caminho, duracao)
+        return None
+
+    def salvar_analise_pretos(self, caminho: str, duracao: float, intervalos: List[dict]) -> None:
+        for provider in (self.provider, self.provider_fallback):
+            if isinstance(provider, PexelsMediaProvider):
+                provider.salvar_analise_pretos(caminho, duracao, intervalos)
+                return
+
     def _registrar_uso(self, caminho: str) -> None:
         self._historico.append(caminho)
         self._historico = self._historico[-MEDIA_HISTORICO_TAMANHO:]

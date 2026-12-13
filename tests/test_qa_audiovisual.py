@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from services import qa_audiovisual as qa
 from services.video.audio import normalizar_loudness_arquivo
@@ -68,6 +69,22 @@ class TestPuras(unittest.TestCase):
                 {"inicio_s": 2.5, "fim_s": 3.0, "duracao_s": 0.5},
             ],
         )
+
+    def test_detector_usa_video_reduzido_sem_audio_e_parametros_do_qa(self):
+        resultado_ffmpeg = subprocess.CompletedProcess(
+            args=[], returncode=0,
+            stderr="black_start:1.0 black_end:2.0 black_duration:1.0",
+        )
+        with mock.patch.object(qa, "_rodar", return_value=resultado_ffmpeg) as rodar:
+            intervalos = qa.detectar_intervalos_pretos("clip.mp4", 5.0)
+
+        comando = rodar.call_args.args[0]
+        self.assertIn("-an", comando)
+        filtro = comando[comando.index("-vf") + 1]
+        self.assertIn("scale=160:-2", filtro)
+        self.assertIn("blackdetect=d=0.1:pix_th=0.1", filtro)
+        self.assertEqual(intervalos[0]["inicio_s"], 1.0)
+        self.assertEqual(intervalos[0]["fim_s"], 2.0)
 
 
 class TestReal(unittest.TestCase):
