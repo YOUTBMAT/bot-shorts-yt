@@ -313,6 +313,44 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "ab5c682cc147e8629b378758afade4138c9dfad0594024476e5a540f0001b80d": {
+      "status": "PUBLICADO",
+      "video_id": "ETcWcZcZ9v4",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "28435505",
+          "url": "https://www.pexels.com/video/beautiful-plant-dancing-in-the-rain-28435505/",
+          "autor": "Sanat Anghan",
+          "autor_url": "https://www.pexels.com/@sanat-anghan-25736600",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "6849009",
+          "url": "https://www.pexels.com/video/changing-a-baby-s-diaper-6849009/",
+          "autor": "RDNE Stock project",
+          "autor_url": "https://www.pexels.com/@rdne",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7465805",
+          "url": "https://www.pexels.com/video/close-up-video-of-water-droplets-7465805/",
+          "autor": "PJ Joshi",
+          "autor_url": "https://www.pexels.com/@pj-joshi-40702835",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7465805",
+          "url": "https://www.pexels.com/video/close-up-video-of-water-droplets-7465805/",
+          "autor": "PJ Joshi",
+          "autor_url": "https://www.pexels.com/@pj-joshi-40702835",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
