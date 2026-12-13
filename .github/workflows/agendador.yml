@@ -190,7 +190,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          for path in media_history.json media_history.json.bak estado_publicacao.json estado_publicacao.json.bak historico_roteiros.json historico_roteiros.json.bak metricas.json metricas.json.bak; do
+          for path in media_history.json estado_publicacao.json historico_roteiros.json metricas.json; do
             if [ -e "$path" ]; then
               git add -A -f -- "$path"
             elif git ls-files --error-unmatch "$path" >/dev/null 2>&1; then
@@ -198,7 +198,7 @@ jobs:
             fi
           done
 
-          if ! git diff --cached --quiet -- media_history.json media_history.json.bak estado_publicacao.json estado_publicacao.json.bak historico_roteiros.json historico_roteiros.json.bak metricas.json metricas.json.bak; then
+          if ! git diff --cached --quiet -- media_history.json estado_publicacao.json historico_roteiros.json metricas.json; then
             git commit -m "Persist bot publication state"
             git push
           else

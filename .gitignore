@@ -4,6 +4,7 @@ token.json
 !.env.example
 __pycache__/
 *.py[cod]
+*.bak
 cache/
 media_history.json
 narracao.mp3
