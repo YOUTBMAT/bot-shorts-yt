@@ -110,6 +110,29 @@ class BotMainTest(unittest.TestCase):
         self.m["registrar_historico"].assert_not_called()
         self.m["notificar_resultado"].assert_not_called()
 
+    def test_resumo_qa_usa_intervalos_e_erros_sem_caminhos_de_clipe(self):
+        caminho_video = os.path.join(self.tmp.name, "video.mp4")
+        pasta_qa = os.path.join(self.tmp.name, "qa")
+        os.makedirs(pasta_qa)
+        with open(os.path.join(pasta_qa, "qa_report.json"), "w", encoding="utf-8") as arquivo:
+            json.dump({
+                "erros": ["frames pretos: 1.0s"],
+                "intervalos_frames_pretos": [{
+                    "inicio_s": 2.0,
+                    "fim_s": 3.0,
+                    "duracao_s": 1.0,
+                    "trechos_broll": [{"caminho": "cache/private.mp4"}],
+                }],
+            }, arquivo)
+
+        qa_resumo = bot_main._resumo_qa(caminho_video, aprovado=False)
+
+        self.assertEqual(qa_resumo["resultado"], "reprovado")
+        self.assertEqual(qa_resumo["erros"], ["frames pretos: 1.0s"])
+        self.assertEqual(qa_resumo["intervalos_pretos"], [
+            {"inicio_s": 2.0, "fim_s": 3.0, "duracao_s": 1.0}
+        ])
+
     def test_dry_run_nao_altera_historico_de_midia(self):
         caminho, bytes_iniciais = self._rodar_com_historico_de_midia(dry_run=True, qa_aprovado=True)
         with open(caminho, "rb") as arquivo:

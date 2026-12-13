@@ -12,7 +12,7 @@ from types import ModuleType
 from typing import Any, Dict, List, Optional
 
 from services.media_service import _criar_media_manager
-from services.metricas import METRICAS_PATH, registrar_execucao
+from services.metricas import METRICAS_PATH, registrar_execucao, url_execucao_segura
 from services.editorial import registrar_historico
 from services.notificacao_service import notificar_resultado
 from services.preflight_service import verificar_preflight
@@ -130,6 +130,7 @@ def _gravar_resumo(
     duracao_total: float,
     fallback_midia: Optional[bool] = None,
     publicacao: Optional[Dict[str, Any]] = None,
+    qa: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução. Devolve o resumo."""
     resumo = {
@@ -142,6 +143,11 @@ def _gravar_resumo(
     }
     if publicacao is not None:
         resumo["publicacao"] = publicacao
+    if qa is not None:
+        resumo["qa"] = qa
+    gh_run_url = url_execucao_segura(os.environ.get("GH_RUN_URL", ""))
+    if gh_run_url:
+        resumo["gh_run_url"] = gh_run_url
     try:
         with open(RUN_SUMMARY_PATH, "w", encoding="utf-8") as arquivo:
             json.dump(resumo, arquivo, ensure_ascii=False, indent=2)
@@ -160,6 +166,43 @@ def _registrar_metricas(resumo: Dict[str, Any]) -> None:
         registrar_execucao(resumo, os.path.join(os.path.dirname(RUN_SUMMARY_PATH), METRICAS_PATH))
     except Exception as err:
         print(f"⚠️ Não foi possível gravar as métricas ({redigir(err)}).")
+
+
+def _resumo_qa(caminho_video: str, aprovado: bool) -> Dict[str, Any]:
+    caminho_report = os.path.join(
+        os.path.dirname(os.path.abspath(caminho_video)), "qa", "qa_report.json"
+    )
+    try:
+        with open(caminho_report, encoding="utf-8") as arquivo:
+            report = json.load(arquivo)
+    except (OSError, ValueError) as err:
+        return {
+            "resultado": "aprovado" if aprovado else "reprovado",
+            "erros": [f"qa_report.json indisponível: {redigir(err)}"],
+            "intervalos_pretos": [],
+        }
+    if not isinstance(report, dict):
+        return {
+            "resultado": "aprovado" if aprovado else "reprovado",
+            "erros": ["qa_report.json inválido"],
+            "intervalos_pretos": [],
+        }
+
+    erros = report.get("erros", [])
+    intervalos = report.get("intervalos_frames_pretos", [])
+    return {
+        "resultado": "aprovado" if aprovado else "reprovado",
+        "erros": [redigir(erro) for erro in erros if isinstance(erro, str)] if isinstance(erros, list) else [],
+        "intervalos_pretos": [
+            {
+                chave: float(intervalo[chave])
+                for chave in ("inicio_s", "fim_s", "duracao_s")
+                if isinstance(intervalo, dict) and isinstance(intervalo.get(chave), (int, float))
+            }
+            for intervalo in intervalos
+            if isinstance(intervalo, dict)
+        ] if isinstance(intervalos, list) else [],
+    }
 
 
 def _usou_fallback_local(media_manager) -> Optional[bool]:
@@ -242,6 +285,8 @@ def main(dry_run: Optional[bool] = None) -> None:
     titulo: Optional[str] = None
     video_id: Optional[str] = None
     publicacao_resumo: Optional[Dict[str, Any]] = None
+    qa_resumo: Optional[Dict[str, Any]] = None
+    video_path: Optional[str] = None
     _diagnostico.clear()
 
     try:
@@ -259,7 +304,9 @@ def main(dry_run: Optional[bool] = None) -> None:
         video_path = _rodar_etapa(
             "🎬 Render", tempos, escolher_fundo_e_criar_video, roteiro, audio_path, media_manager
         )
-        if not validar_video_final(video_path, media_manager.timeline_broll):
+        qa_aprovado = validar_video_final(video_path, media_manager.timeline_broll)
+        qa_resumo = _resumo_qa(video_path, qa_aprovado)
+        if not qa_aprovado:
             erro = ValueError("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
             _registrar_etapa("✅ Validação", "falha", 0.0, erro)
             raise erro
@@ -318,7 +365,7 @@ def main(dry_run: Optional[bool] = None) -> None:
     finally:
         resumo = _gravar_resumo(
             resultado, dry_run, time.perf_counter() - inicio_total,
-            _usou_fallback_local(media_manager), publicacao_resumo,
+            _usou_fallback_local(media_manager), publicacao_resumo, qa_resumo,
         )
         _registrar_metricas(resumo)
         if not dry_run:
