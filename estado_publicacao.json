@@ -351,6 +351,45 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "979f1d4785b7b3129156739b703073f96fe91196e74c951d84d0a11fef049556": {
+      "status": "AGENDADO",
+      "video_id": "SQjx8d30Rx0",
+      "publish_at": "2026-12-15T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "4586690",
+          "url": "https://www.pexels.com/video/a-crying-baby-4586690/",
+          "autor": "Paul Dominique Rimando",
+          "autor_url": "https://www.pexels.com/@paul-dominique-rimando-2956532",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7868280",
+          "url": "https://www.pexels.com/video/kids-building-robots-7868280/",
+          "autor": "Vanessa Loring",
+          "autor_url": "https://www.pexels.com/@vanessa-loring",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "8435433",
+          "url": "https://www.pexels.com/video/kids-playing-with-salt-8435433/",
+          "autor": "Yan Krukau",
+          "autor_url": "https://www.pexels.com/@yankrukov",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "4314407",
+          "url": "https://www.pexels.com/video/a-sleeping-baby-4314407/",
+          "autor": "Taryn Elliott",
+          "autor_url": "https://www.pexels.com/@taryn-elliott",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
