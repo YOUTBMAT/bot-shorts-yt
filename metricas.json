@@ -167,136 +167,46 @@
       "fallback_midia": true
     },
     {
-      "data": "2026-12-12T15:49:33+00:00",
-      "resultado": "falha",
-      "dry_run": true,
-      "etapa_falha": "✅ Validação",
-      "categoria": "validacao",
-      "duracao_total_s": 237.28,
+      "data": "2026-12-12T09:10:28+00:00",
+      "resultado": "sucesso",
+      "dry_run": false,
+      "etapa_falha": null,
+      "categoria": null,
+      "duracao_total_s": 154.37,
       "duracoes_s": {
-        "🧠 Gemini": 18.58,
-        "🎙 Narração (TTS)": 5.93,
-        "🎬 Render": 198.19,
-        "✅ Validação": 0.0
+        "🧠 Gemini": 25.04,
+        "🎙 Narração (TTS)": 4.53,
+        "🎬 Render": 113.62,
+        "🚀 Upload": 1.7
       },
       "etapas_ok": [
         "🧠 Gemini",
         "🎙 Narração (TTS)",
-        "🎬 Render"
+        "🎬 Render",
+        "🚀 Upload"
       ],
       "fallback_midia": false
     },
     {
-      "data": "2026-12-13T04:48:15+00:00",
-      "resultado": "dry-run",
-      "dry_run": true,
+      "data": "2026-12-13T07:26:01+00:00",
+      "resultado": "sucesso",
+      "dry_run": false,
       "etapa_falha": null,
       "categoria": null,
-      "duracao_total_s": 221.47,
+      "duracao_total_s": 435.81,
       "duracoes_s": {
-        "🧠 Gemini": 83.51,
-        "🎙 Narração (TTS)": 2.52,
-        "🎬 Render": 124.24
+        "🧠 Gemini": 220.06,
+        "🎙 Narração (TTS)": 5.66,
+        "🎬 Render": 197.8,
+        "🚀 Upload": 2.76
       },
       "etapas_ok": [
         "🧠 Gemini",
         "🎙 Narração (TTS)",
-        "🎬 Render"
+        "🎬 Render",
+        "🚀 Upload"
       ],
       "fallback_midia": false
-    },
-    {
-      "data": "2026-12-13T05:53:15+00:00",
-      "resultado": "dry-run",
-      "dry_run": true,
-      "etapa_falha": null,
-      "categoria": null,
-      "duracao_total_s": 249.47,
-      "duracoes_s": {
-        "🧠 Gemini": 132.03,
-        "🎙 Narração (TTS)": 8.19,
-        "🎬 Render": 99.1
-      },
-      "etapas_ok": [
-        "🧠 Gemini",
-        "🎙 Narração (TTS)",
-        "🎬 Render"
-      ],
-      "fallback_midia": false,
-      "qa": {
-        "resultado": "aprovado",
-        "erros": [],
-        "intervalos_pretos": [
-          {
-            "inicio_s": 0.0,
-            "fim_s": 0.1001,
-            "duracao_s": 0.1001
-          }
-        ]
-      },
-      "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/49073248380"
-    },
-    {
-      "data": "2026-12-13T06:17:41+00:00",
-      "resultado": "dry-run",
-      "dry_run": true,
-      "etapa_falha": null,
-      "categoria": null,
-      "duracao_total_s": 669.0,
-      "duracoes_s": {
-        "🧠 Gemini": 366.37,
-        "🎙 Narração (TTS)": 4.54,
-        "🎬 Render": 277.87
-      },
-      "etapas_ok": [
-        "🧠 Gemini",
-        "🎙 Narração (TTS)",
-        "🎬 Render"
-      ],
-      "fallback_midia": false,
-      "qa": {
-        "resultado": "aprovado",
-        "erros": [],
-        "intervalos_pretos": [
-          {
-            "inicio_s": 0.0,
-            "fim_s": 0.15,
-            "duracao_s": 0.15
-          }
-        ]
-      },
-      "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/49074639850"
-    },
-    {
-      "data": "2026-12-13T06:26:05+00:00",
-      "resultado": "dry-run",
-      "dry_run": true,
-      "etapa_falha": null,
-      "categoria": null,
-      "duracao_total_s": 265.53,
-      "duracoes_s": {
-        "🧠 Gemini": 83.43,
-        "🎙 Narração (TTS)": 3.79,
-        "🎬 Render": 163.95
-      },
-      "etapas_ok": [
-        "🧠 Gemini",
-        "🎙 Narração (TTS)",
-        "🎬 Render"
-      ],
-      "fallback_midia": false,
-      "qa": {
-        "resultado": "aprovado",
-        "erros": [],
-        "intervalos_pretos": [
-          {
-            "inicio_s": 0.0,
-            "fim_s": 0.1001,
-            "duracao_s": 0.1001
-          }
-        ]
-      },
-      "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/49075931463"
     }
   ]
 }
