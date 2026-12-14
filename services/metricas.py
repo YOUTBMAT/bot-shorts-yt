@@ -1,6 +1,8 @@
 """Métricas operacionais acumuladas em metricas.json a partir do run_summary."""
 
 from datetime import datetime, timezone
+import re
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional
 
 from models.media import escrever_json_atomico, ler_json_versionado
@@ -11,12 +13,38 @@ MAX_EXECUCOES = 200
 ULTIMAS_PADRAO = 14
 
 
+def url_execucao_segura(valor: object) -> Optional[str]:
+    if not isinstance(valor, str) or len(valor) > 512:
+        return None
+    try:
+        partes = urlsplit(valor)
+    except ValueError:
+        return None
+    if (
+        partes.scheme != "https"
+        or not partes.hostname
+        or partes.username is not None
+        or partes.password is not None
+        or partes.query
+        or partes.fragment
+    ):
+        return None
+    componentes = [parte for parte in partes.path.split("/") if parte]
+    if (
+        len(componentes) < 5
+        or componentes[-3:-1] != ["actions", "runs"]
+        or not re.fullmatch(r"\d+", componentes[-1])
+    ):
+        return None
+    return valor
+
+
 def registro_de_resumo(resumo: Dict[str, Any], quando: Optional[datetime] = None) -> Dict[str, Any]:
     """Converte um run_summary em um registro compacto (função pura)."""
     quando = quando or datetime.now(timezone.utc)
     etapas: List[Dict[str, Any]] = [e for e in resumo.get("etapas", []) if isinstance(e, dict)]
     falha = next((e for e in etapas if e.get("resultado") == "falha"), None)
-    return {
+    registro = {
         "data": quando.isoformat(timespec="seconds"),
         "resultado": resumo.get("resultado", "falha"),
         "dry_run": bool(resumo.get("dry_run", False)),
@@ -27,6 +55,26 @@ def registro_de_resumo(resumo: Dict[str, Any], quando: Optional[datetime] = None
         "etapas_ok": [e.get("etapa", "?") for e in etapas if e.get("resultado") == "ok"],
         "fallback_midia": resumo.get("fallback_midia"),
     }
+    qa = resumo.get("qa")
+    if isinstance(qa, dict):
+        intervalos = qa.get("intervalos_pretos")
+        registro["qa"] = {
+            "resultado": qa.get("resultado"),
+            "erros": [str(erro)[:300] for erro in qa.get("erros", []) if isinstance(erro, str)],
+            "intervalos_pretos": [
+                {
+                    chave: float(intervalo[chave])
+                    for chave in ("inicio_s", "fim_s", "duracao_s")
+                    if isinstance(intervalo, dict) and isinstance(intervalo.get(chave), (int, float))
+                }
+                for intervalo in intervalos
+                if isinstance(intervalo, dict)
+            ] if isinstance(intervalos, list) else [],
+        }
+    run_url = url_execucao_segura(resumo.get("gh_run_url"))
+    if run_url:
+        registro["gh_run_url"] = run_url
+    return registro
 
 
 def acumular(dados: Optional[Dict[str, Any]], registro: Dict[str, Any], maximo: int = MAX_EXECUCOES) -> Dict[str, Any]:

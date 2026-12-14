@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from services import qa_audiovisual as qa
 from services.video.audio import normalizar_loudness_arquivo
@@ -51,6 +52,40 @@ class TestPuras(unittest.TestCase):
         self.assertEqual(qa.parse_intervalos(log, "black_start", "black_duration", 3), [2.0])
         self.assertEqual(qa.parse_intervalos(log, "silence_start", "silence_duration", 3), [2.0])
 
+    def test_parse_intervalos_detalhados(self):
+        log = (
+            "black_start:0.000000 black_end:1.000000 black_duration:1.000000\n"
+            "black_start:1.000000\n"
+            "black_end:2.000000 black_duration:1.000000\n"
+            "black_start:2.500000\n"
+        )
+        self.assertEqual(
+            qa.parse_intervalos_detalhados(
+                log, "black_start", "black_end", "black_duration", 3.0
+            ),
+            [
+                {"inicio_s": 0.0, "fim_s": 1.0, "duracao_s": 1.0},
+                {"inicio_s": 1.0, "fim_s": 2.0, "duracao_s": 1.0},
+                {"inicio_s": 2.5, "fim_s": 3.0, "duracao_s": 0.5},
+            ],
+        )
+
+    def test_detector_usa_video_reduzido_sem_audio_e_parametros_do_qa(self):
+        resultado_ffmpeg = subprocess.CompletedProcess(
+            args=[], returncode=0,
+            stderr="black_start:1.0 black_end:2.0 black_duration:1.0",
+        )
+        with mock.patch.object(qa, "_rodar", return_value=resultado_ffmpeg) as rodar:
+            intervalos = qa.detectar_intervalos_pretos("clip.mp4", 5.0)
+
+        comando = rodar.call_args.args[0]
+        self.assertIn("-an", comando)
+        filtro = comando[comando.index("-vf") + 1]
+        self.assertIn("scale=160:-2", filtro)
+        self.assertIn("blackdetect=d=0.1:pix_th=0.1", filtro)
+        self.assertEqual(intervalos[0]["inicio_s"], 1.0)
+        self.assertEqual(intervalos[0]["fim_s"], 2.0)
+
 
 class TestReal(unittest.TestCase):
     def setUp(self):
@@ -74,9 +109,22 @@ class TestReal(unittest.TestCase):
     def test_preto_e_silencio_reprovado(self):
         v = os.path.join(self.tmp.name, "ruim.mp4")
         _gerar(v, preto_ate=2, silencio=True)
-        erros, _ = qa.avaliar_video(v)
+        timeline_broll = [
+            {"trecho": 1, "inicio_s": 0.0, "fim_s": 1.0, "caminho": "hook.mp4"},
+            {"trecho": 2, "inicio_s": 1.0, "fim_s": 3.0, "caminho": "clip.mp4"},
+        ]
+        erros, _ = qa.avaliar_video(v, timeline_broll=timeline_broll)
         self.assertTrue(any("pretos" in e for e in erros), erros)
         self.assertTrue(any("silencioso" in e for e in erros), erros)
+        with open(os.path.join(self.tmp.name, "qa", "qa_report.json"), encoding="utf-8") as f:
+            intervalos = json.load(f)["intervalos_frames_pretos"]
+        self.assertTrue(intervalos)
+        self.assertAlmostEqual(intervalos[0]["inicio_s"], 0.0, delta=0.1)
+        self.assertAlmostEqual(intervalos[0]["fim_s"], 2.0, delta=0.15)
+        self.assertEqual(
+            [trecho["caminho"] for trecho in intervalos[0]["trechos_broll"]],
+            ["hook.mp4", "clip.mp4"],
+        )
 
 
 if __name__ == "__main__":

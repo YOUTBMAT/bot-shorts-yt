@@ -11,7 +11,7 @@ from moviepy.editor import AudioFileClip, CompositeVideoClip, VideoClip, VideoFi
 from services.media_service import MEDIA_MAX_TENTATIVAS, MediaManager
 from typing import List, Optional, Tuple
 from services.video.audio import _carregar_musica_de_fundo, montar_audio_final, normalizar_loudness_arquivo
-from services.video.constantes import BROLL_FOLGA_MINIMA_PARA_VARIAR_INICIO, BROLL_MAX_SEGMENTOS, BROLL_MAX_TENTATIVAS_POR_SEGMENTO, BROLL_SEGMENTO_DURACAO_ALVO, BROLL_SEGMENTO_DURACAO_MINIMA, DEBUG_RENDER, DEBUG_RENDER_DIR, FADE_TIME, MUSICA_PATH, RENDER_BITRATE, RENDER_PRESET, RENDER_THREADS, SAFE_AREA_BOTTOM, SAFE_AREA_SIDE, SAFE_AREA_TOP, VIDEO_SAIDA_PATH
+from services.video.constantes import BROLL_FOLGA_MINIMA_PARA_VARIAR_INICIO, BROLL_MAX_SEGMENTOS, BROLL_SEGMENTO_DURACAO_ALVO, BROLL_SEGMENTO_DURACAO_MINIMA, DEBUG_RENDER, DEBUG_RENDER_DIR, FADE_TIME, MUSICA_PATH, RENDER_BITRATE, RENDER_PRESET, RENDER_THREADS, SAFE_AREA_BOTTOM, SAFE_AREA_SIDE, SAFE_AREA_TOP, VIDEO_SAIDA_PATH
 from services.video.depuracao import _debug_aplicar_borda_canvas, _debug_registrar, _debug_registrar_composicao
 from services.video.efeitos import _aplicar_fade_video_suave, _aplicar_ken_burns, _aplicar_vinheta, _criar_barra_progresso, _redimensionar_para_vertical
 from services.video.legendas import _CACHE_PALAVRAS_RENDERIZADAS, _criar_clips_de_legenda, _estatisticas_cache, _resetar_cache_legendas
@@ -102,7 +102,10 @@ def _definir_segmentos_broll(
 
 
 def _preparar_clip_de_fundo(
-    caminho: str, duracao_alvo: float, clips_para_fechar: List
+    caminho: str,
+    duracao_alvo: float,
+    clips_para_fechar: List,
+    media_manager: Optional["MediaManager"] = None,
 ) -> VideoFileClip:
     """Abre um único vídeo de fundo e o prepara para entrar num trecho de
     B-roll: valida existência/abertura, dá loop se for mais curto que
@@ -127,6 +130,38 @@ def _preparar_clip_de_fundo(
 
     _verificar_fundo_saudavel(clip, caminho)
 
+    from services import qa_audiovisual as qa
+
+    intervalos_pretos = (
+        media_manager.obter_analise_pretos(caminho, clip.duration)
+        if media_manager is not None
+        else None
+    )
+    if intervalos_pretos is None:
+        intervalos_pretos = qa.detectar_intervalos_pretos(caminho, clip.duration)
+        if media_manager is not None:
+            media_manager.salvar_analise_pretos(caminho, clip.duration, intervalos_pretos)
+
+    if intervalos_pretos:
+        janelas_limpas = _janelas_sem_preto(clip.duration, intervalos_pretos)
+        janelas_que_cobrem_trecho = [
+            (inicio, fim) for inicio, fim in janelas_limpas if fim - inicio >= duracao_alvo
+        ]
+        if not janelas_que_cobrem_trecho:
+            raise FundoInvalidoError(
+                f"❌ Vídeo de fundo '{caminho}' não tem janela limpa de "
+                f"{duracao_alvo:.2f}s após margem de 0.2s das regiões pretas."
+            )
+        inicio_janela, fim_janela = max(
+            janelas_que_cobrem_trecho, key=lambda janela: janela[1] - janela[0]
+        )
+        ponto_inicial = inicio_janela + _escolher_ponto_de_corte_temporal(
+            fim_janela - inicio_janela, duracao_alvo
+        )
+        return _redimensionar_para_vertical(
+            clip.subclip(ponto_inicial, ponto_inicial + duracao_alvo)
+        )
+
     if clip.duration < duracao_alvo:
         num_loops = math.ceil(duracao_alvo / clip.duration)
         clip_loop = concatenate_videoclips([clip] * num_loops)
@@ -137,6 +172,33 @@ def _preparar_clip_de_fundo(
     clip = clip.subclip(ponto_inicial, ponto_inicial + duracao_alvo)
     clip = _redimensionar_para_vertical(clip)
     return clip
+
+
+def _janelas_sem_preto(duracao: float, intervalos_pretos: List[dict]) -> List[Tuple[float, float]]:
+    margem = 0.2
+    intervalos = sorted(
+        (
+            max(0.0, float(intervalo["inicio_s"]) - margem),
+            min(duracao, float(intervalo["fim_s"]) + margem),
+        )
+        for intervalo in intervalos_pretos
+    )
+    mesclados: List[Tuple[float, float]] = []
+    for inicio, fim in intervalos:
+        if mesclados and inicio <= mesclados[-1][1]:
+            mesclados[-1] = (mesclados[-1][0], max(mesclados[-1][1], fim))
+        else:
+            mesclados.append((inicio, fim))
+
+    limpas: List[Tuple[float, float]] = []
+    cursor = 0.0
+    for inicio, fim in mesclados:
+        if inicio > cursor:
+            limpas.append((cursor, inicio))
+        cursor = max(cursor, fim)
+    if cursor < duracao:
+        limpas.append((cursor, duracao))
+    return limpas
 
 
 def _escolher_ponto_de_corte_temporal(duracao_origem: float, duracao_alvo: float) -> float:
@@ -180,11 +242,12 @@ def _montar_fundo_multiplo(
     próprio zoom/pan contínuo, então a troca de vídeo já é, por si só, uma
     "cena nova" visualmente, sem precisar de nenhuma transição adicional.
 
-    Fase 2 (B-roll contextual): para cada trecho, primeiro tenta um
-    candidato relevante para o texto REALMENTE narrado naquele trecho
-    (`media_manager.escolher_video_contextual`, via `_texto_do_segmento`).
-    Só se isso falhar (sem `media_manager`, sem candidato contextual, ou o
-    candidato contextual não abrir de verdade) cai para o rodízio pelos
+    Fase 2 (B-roll contextual): para cada trecho, primeiro tenta todos os
+    candidatos relevantes para o texto REALMENTE narrado naquele trecho
+    (`media_manager.escolher_videos_contextuais`, via `_texto_do_segmento`),
+    todos testados em ordem antes do pool geral. Só se isso falhar (sem
+    `media_manager`, sem candidato contextual, ou todos os candidatos
+    contextuais falharem na validação visual) cai para o rodízio pelos
     caminhos em `caminhos_disponiveis` — o mesmo pool de reserva pré-
     buscado pela Fase 4/`escolher_fundo_e_criar_video()`, que continua
     existindo exatamente como antes para garantir que o pipeline nunca
@@ -194,17 +257,15 @@ def _montar_fundo_multiplo(
     opção disponível.
 
     Se um vídeo falhar ao abrir para um trecho específico, descarta e
-    tenta o próximo candidato (contextual restante, depois pool de
-    reserva — até `BROLL_MAX_TENTATIVAS_POR_SEGMENTO` alternativas) antes
-    de reaproveitar o ÚLTIMO trecho que funcionou — nunca derruba o vídeo
-    inteiro por causa de um único arquivo ruim que passou pela validação
-    leve mas falhou de verdade aqui (Fase 5/8).
+    tenta todos os candidatos contextuais e do pool de reserva antes de
+    reaproveitar o ÚLTIMO trecho que funcionou. No primeiro trecho, sem
+    nenhum fundo anterior, falha antes do encode se nenhuma fonte fornecer
+    um candidato válido.
 
     Retorna o clip de fundo final (mesma duração da soma dos trechos) e a
     lista de caminhos REALMENTE usados — usada por
-    `escolher_fundo_e_criar_video()` para só confirmar no histórico
-    (`MediaManager.confirmar_uso()`) os vídeos que de fato entraram no
-    Short publicado."""
+    `escolher_fundo_e_criar_video()` para manter a proveniência em memória
+    até o vídeo passar pelo QA."""
     # (Fase 2.1.1 → correção B/C) `caminhos_disponiveis` deixou de ser uma
     # pré-condição obrigatória aqui: desde que `escolher_fundo_e_criar_video()`
     # não busca mais o pool de reserva antecipadamente (para não gastar o
@@ -222,11 +283,19 @@ def _montar_fundo_multiplo(
 
     pool_de_reserva: List[str] = list(caminhos_disponiveis)
     pool_ja_buscado = bool(caminhos_disponiveis)
+    pool_logado = False
+    if pool_de_reserva:
+        print(f"↩️ Pool de reserva selecionado: {len(pool_de_reserva)} candidato(s): {pool_de_reserva}")
+        pool_logado = True
 
     clips_segmento: List[VideoClip] = []
     caminhos_usados: List[str] = []
+    timeline_broll: List[dict] = []
     ultimo_caminho_ok: Optional[str] = None
     indice_pool = 0
+    fallback_local_ja_buscado = False
+    fila_fallback_local: List[str] = []
+    caminhos_fallback_local: set = set()
 
     for indice_segmento, (inicio, fim) in enumerate(segmentos):
         duracao_segmento = fim - inicio
@@ -248,22 +317,24 @@ def _montar_fundo_multiplo(
 
         fila_candidatos: List[str] = []
         if media_manager is not None:
-            candidato_contextual = media_manager.escolher_video_contextual(
+            fila_candidatos = list(media_manager.escolher_videos_contextuais(
                 texto=texto_trecho,
                 duracao_alvo=duracao_segmento,
                 excluir=set(caminhos_usados),
                 contexto=roteiro_completo,
+            ) or [])
+            print(
+                f"🎯 Candidatos contextuais selecionados: {len(fila_candidatos)}: "
+                f"{fila_candidatos or 'nenhum'}"
             )
-            if candidato_contextual:
-                fila_candidatos.append(candidato_contextual)
-            else:
+            if not fila_candidatos:
                 print("⚠️ Nenhum candidato contextual relevante. ↩️ Usando pool de reserva.")
 
         candidato_ok: Optional[str] = None
         ultima_falha: Optional[Exception] = None
-        tentativas_restantes = max(1, BROLL_MAX_TENTATIVAS_POR_SEGMENTO)
+        caminhos_tentados: set = set()
 
-        while tentativas_restantes > 0 and candidato_ok is None:
+        while candidato_ok is None:
             if fila_candidatos:
                 caminho = fila_candidatos.pop(0)
             else:
@@ -280,30 +351,87 @@ def _montar_fundo_multiplo(
                             "↩️ Pool de reserva vazio — buscando fallback agora "
                             "(media_manager.escolher_videos(), sob demanda)."
                         )
-                        pool_de_reserva = media_manager.escolher_videos(
-                            contexto=roteiro_completo, quantidade=BROLL_MAX_SEGMENTOS
+                        try:
+                            pool_de_reserva = media_manager.escolher_videos(
+                                contexto=roteiro_completo, quantidade=BROLL_MAX_SEGMENTOS
+                            )
+                        except RuntimeError as err:
+                            ultima_falha = err
+                            pool_de_reserva = []
+                        print(
+                            f"↩️ Pool de reserva selecionado: {len(pool_de_reserva)} candidato(s): "
+                            f"{pool_de_reserva or 'nenhum'}"
                         )
-                    if not pool_de_reserva:
-                        raise FundoInvalidoError(
-                            "❌ Nenhum vídeo de fundo disponível para montar os B-rolls "
-                            f"(trecho {indice_segmento + 1}/{len(segmentos)})."
+                        pool_logado = True
+                    if pool_de_reserva and not pool_logado:
+                        print(
+                            f"↩️ Pool de reserva selecionado: {len(pool_de_reserva)} candidato(s): "
+                            f"{pool_de_reserva}"
                         )
-                caminho = pool_de_reserva[indice_pool % len(pool_de_reserva)]
-                indice_pool += 1
-                if caminho == ultimo_caminho_ok and len(pool_de_reserva) > 1:
-                    caminho = pool_de_reserva[indice_pool % len(pool_de_reserva)]
+                        pool_logado = True
+                candidatos_pool = [
+                    item for item in pool_de_reserva
+                    if item not in caminhos_tentados and item != ultimo_caminho_ok
+                ]
+                if not candidatos_pool and ultimo_caminho_ok is None:
+                    candidatos_pool = [
+                        item for item in pool_de_reserva if item not in caminhos_tentados
+                    ]
+                if candidatos_pool:
+                    caminho = candidatos_pool[indice_pool % len(candidatos_pool)]
                     indice_pool += 1
+                else:
+                    candidatos_locais = [
+                        item for item in fila_fallback_local if item not in caminhos_tentados
+                    ]
+                    if (
+                        not candidatos_locais
+                        and ultimo_caminho_ok is None
+                        and not fallback_local_ja_buscado
+                        and media_manager is not None
+                    ):
+                        fallback_local_ja_buscado = True
+                        print("↩️ Pool geral esgotado; consultando todos os vídeos do provider fallback.")
+                        try:
+                            fila_fallback_local = media_manager.escolher_videos_fallback(
+                                contexto=roteiro_completo
+                            )
+                        except RuntimeError as err:
+                            ultima_falha = err
+                            fila_fallback_local = []
+                            print(f"⚠️ Falha ao consultar provider fallback local ({err}).")
+                        caminhos_fallback_local = set(fila_fallback_local)
+                        print(
+                            f"↩️ Fallback local selecionado: {len(fila_fallback_local)} candidato(s): "
+                            f"{fila_fallback_local or 'nenhum'}"
+                        )
+                        candidatos_locais = [
+                            item for item in fila_fallback_local if item not in caminhos_tentados
+                        ]
+                    if not candidatos_locais:
+                        break
+                    caminho = candidatos_locais[0]
+                    fila_fallback_local.remove(caminho)
+
+            if caminho in caminhos_tentados:
+                continue
+            caminhos_tentados.add(caminho)
 
             try:
-                clip_bruto = _preparar_clip_de_fundo(caminho, duracao_segmento, clips_para_fechar)
+                clip_bruto = _preparar_clip_de_fundo(
+                    caminho, duracao_segmento, clips_para_fechar, media_manager
+                )
             except FundoInvalidoError as err:
                 ultima_falha = err
-                tentativas_restantes -= 1
                 if media_manager is not None:
                     media_manager.descartar(caminho)
+                if caminho in caminhos_fallback_local:
+                    print(f"⚠️ Fundo do provider fallback local '{caminho}' rejeitado ({err}).")
+                pool_de_reserva = [item for item in pool_de_reserva if item != caminho]
+                indice_pool = 0
                 print(
                     f"⚠️ B-roll do trecho {indice_segmento + 1}/{len(segmentos)} "
-                    f"('{caminho}') falhou ({err}); tentando outro vídeo."
+                    f"('{caminho}') falhou ({err}); removido e tentando o próximo candidato."
                 )
                 continue
 
@@ -314,6 +442,12 @@ def _montar_fundo_multiplo(
             clips_para_fechar.append(clip_segmento)
             clips_segmento.append(clip_segmento)
             caminhos_usados.append(caminho)
+            timeline_broll.append({
+                "trecho": indice_segmento + 1,
+                "inicio_s": inicio,
+                "fim_s": fim,
+                "caminho": caminho,
+            })
             ultimo_caminho_ok = caminho
 
         if candidato_ok is None:
@@ -326,13 +460,21 @@ def _montar_fundo_multiplo(
                 f"⚠️ Reaproveitando o último B-roll válido ('{ultimo_caminho_ok}') "
                 f"para o trecho {indice_segmento + 1}/{len(segmentos)}."
             )
-            clip_bruto = _preparar_clip_de_fundo(ultimo_caminho_ok, duracao_segmento, clips_para_fechar)
+            clip_bruto = _preparar_clip_de_fundo(
+                ultimo_caminho_ok, duracao_segmento, clips_para_fechar, media_manager
+            )
             clip_segmento = _aplicar_ken_burns(
                 clip_bruto, duracao_segmento, pontos_locais, eh_hook=(indice_segmento == 0)
             )
             clips_para_fechar.append(clip_segmento)
             clips_segmento.append(clip_segmento)
             caminhos_usados.append(ultimo_caminho_ok)
+            timeline_broll.append({
+                "trecho": indice_segmento + 1,
+                "inicio_s": inicio,
+                "fim_s": fim,
+                "caminho": ultimo_caminho_ok,
+            })
 
     if not clips_segmento:
         raise FundoInvalidoError("❌ Nenhum trecho de B-roll pôde ser montado.")
@@ -344,13 +486,15 @@ def _montar_fundo_multiplo(
         clips_para_fechar.append(fundo_dinamico)
 
     print(f"🎞️ Fundo montado com {len(clips_segmento)} trecho(s) de B-roll.")
+    if media_manager is not None:
+        media_manager.timeline_broll = timeline_broll
     return fundo_dinamico, caminhos_usados
 
 
 def escolher_fundo_e_criar_video(
     roteiro: str, caminho_audio: str, media_manager: MediaManager
 ) -> str:
-    """Renderiza com mídia contextual e confirma apenas os fundos utilizados."""
+    """Renderiza com mídia contextual e deixa o histórico pendente para o QA."""
     ultimo_erro: Optional[Exception] = None
 
     for tentativa in range(1, MEDIA_MAX_TENTATIVAS + 1):
@@ -365,8 +509,7 @@ def escolher_fundo_e_criar_video(
                 f"tentativa {tentativa}/{MEDIA_MAX_TENTATIVAS}."
             )
         else:
-            for caminho in caminhos_usados:
-                media_manager.confirmar_uso(caminho)
+            media_manager.registrar_usos_pendentes(caminhos_usados)
             return caminho_saida
 
     raise RuntimeError(
@@ -401,8 +544,7 @@ def criar_video(
     disponíveis).
 
     Retorna `(caminho_do_arquivo_final, caminhos_de_fundo_realmente_usados)`
-    — o segundo item é repassado a `MediaManager.confirmar_uso()` para só
-    marcar no histórico os vídeos que de fato entraram no Short publicado.
+    — o segundo item é mantido em memória até o QA aprovar o vídeo.
     """
     print("🎬 [3/4] Montando vídeo final com legendas dinâmicas e design pro...")
 

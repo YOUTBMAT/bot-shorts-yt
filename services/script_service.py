@@ -31,6 +31,9 @@ TITULO_MAX_CARACTERES = 90
 TEMAS_RECENTES_MAX = 30
 RETRY_BACKOFF_BASE = 1.0
 RETRY_BACKOFF_JITTER = 0.5
+GEMINI_503_RETRY_DELAY = 5.0
+GEMINI_503_MAX_ATTEMPTS = 2
+GEMINI_SDK_MAX_ATTEMPTS = 1
 _RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HISTORICO_PATH = os.path.join(_RAIZ, "historico_roteiros.json")
 META_PATH = os.path.join(_RAIZ, "roteiro_meta.json")
@@ -192,6 +195,13 @@ def _classificar_erro(err: Exception) -> str:
     """Retorna 'transitorio', 'modelo' (pular modelo) ou 'permanente'."""
     if isinstance(err, errors.APIError):
         codigo = err.code
+        detalhes = str(err).lower()
+        if codigo == 429 and (
+            getattr(err, "status", None) == "RESOURCE_EXHAUSTED"
+            or "resource_exhausted" in detalhes
+            or "quota" in detalhes
+        ):
+            return "modelo"
         if codigo in (408, 429) or (isinstance(codigo, int) and codigo >= 500):
             return "transitorio"
         if codigo == 404:
@@ -288,7 +298,12 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise RoteiroPermanenteError("GEMINI_API_KEY não definida.")
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=GEMINI_SDK_MAX_ATTEMPTS)
+        ),
+    )
     historico = editorial.carregar_historico(HISTORICO_PATH)
     prompt = _montar_prompt_roteiro(historico)
 
@@ -310,7 +325,19 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
                 tipo = _classificar_erro(err)
                 if tipo == "permanente":
                     raise RoteiroPermanenteError(_mensagem_permanente(modelo, err)) from err
-                if tipo == "modelo" or tentativa == MAX_RETRIES:
+                if tipo == "modelo":
+                    if isinstance(err, errors.APIError) and err.code == 429:
+                        print("Cota Gemini esgotada (429); avançando para o próximo modelo.")
+                    break
+                if isinstance(err, errors.APIError) and err.code == 503:
+                    if tentativa >= GEMINI_503_MAX_ATTEMPTS:
+                        print("503 persistente; avançando para o próximo modelo.")
+                        break
+                    espera = GEMINI_503_RETRY_DELAY
+                    print(f"503 transitório; nova tentativa em {espera:.1f} segundos...")
+                    time.sleep(espera)
+                    continue
+                if tentativa == MAX_RETRIES:
                     break
                 espera = RETRY_BACKOFF_BASE * (2 ** (tentativa - 1))
                 espera += random.uniform(0, RETRY_BACKOFF_JITTER)

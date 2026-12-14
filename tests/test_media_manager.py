@@ -87,6 +87,18 @@ class TestEscolherVideosPool(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             manager.escolher_videos(contexto="x", quantidade=3)
 
+    def test_falha_do_provider_fallback_e_logada(self):
+        manager = media_service.MediaManager(
+            provider=FakeMediaProvider(itens=[]),
+            provider_fallback=FakeMediaProvider(falha_listar=RuntimeError("local indisponível")),
+            arquivo_historico="/tmp/hist_teste_fallback_log.json",
+        )
+        with mock.patch("builtins.print") as imprimir:
+            with self.assertRaises(RuntimeError):
+                manager.escolher_videos(contexto="x", quantidade=1)
+
+        self.assertTrue(any("local indisponível" in str(chamada) for chamada in imprimir.call_args_list))
+
 
 
 
@@ -305,6 +317,41 @@ class TestEscolherVideoContextual(unittest.TestCase):
             resultado = manager.escolher_video_contextual("tema", duracao_alvo=6.0)
 
         self.assertEqual(resultado, "melhor.mp4")
+
+    def test_retorna_todos_os_candidatos_contextuais_em_ordem_de_relevancia(self):
+        melhor = media_service.MediaItem("melhor.mp4", "pexels", "video", pontuacao=90.0)
+        pior = media_service.MediaItem("pior.mp4", "pexels", "video", pontuacao=50.0)
+        provider = FakeMediaProviderContextual(itens_padrao=[pior, melhor])
+        manager = media_service.MediaManager(
+            provider=provider, provider_fallback=None, arquivo_historico="/tmp/hist_ctx_all.json"
+        )
+
+        with mock.patch("builtins.print"):
+            resultado = manager.escolher_videos_contextuais("tema", duracao_alvo=6.0)
+
+        self.assertEqual(resultado, ["melhor.mp4", "pior.mp4"])
+
+    def test_lista_todos_os_candidatos_validos_do_provider_fallback(self):
+        itens = [_media_item("local1.mp4"), _media_item("local2.mp4")]
+        fallback = FakeMediaProvider(itens=itens)
+        manager = media_service.MediaManager(
+            provider=FakeMediaProvider(itens=[]),
+            provider_fallback=fallback,
+            arquivo_historico="/tmp/hist_ctx_fallback_all.json",
+        )
+
+        self.assertEqual(manager.escolher_videos_fallback("roteiro"), ["local1.mp4", "local2.mp4"])
+
+    def test_lista_fallback_local_quando_local_e_o_provider_primario(self):
+        provider = media_service.LocalMediaProvider()
+        itens = [_media_item(f"local{i}.mp4") for i in range(8)]
+        manager = media_service.MediaManager(provider=provider, provider_fallback=None)
+        with mock.patch.object(provider, "listar_videos", return_value=itens), mock.patch.object(
+            provider, "validar_video", return_value=True
+        ):
+            resultado = manager.escolher_videos_fallback("roteiro")
+
+        self.assertEqual(resultado, [item.caminho for item in itens])
 
     def test_repassa_texto_e_duracao_ao_provider(self):
         item = _media_item("saturno.mp4")

@@ -24,6 +24,38 @@ class MetricasTest(unittest.TestCase):
         ko = metricas.registro_de_resumo(resumo("falha", falha="R"))
         self.assertEqual((ko["etapa_falha"], ko["categoria"]), ("R", "render"))
 
+    def test_registro_guarda_qa_resumido_e_run_url_sem_credenciais(self):
+        run_resumo = resumo(
+            qa={
+                "resultado": "reprovado",
+                "erros": ["frames pretos: 1.2s"],
+                "intervalos_pretos": [
+                    {
+                        "inicio_s": 2.0,
+                        "fim_s": 3.2,
+                        "duracao_s": 1.2,
+                        "trechos_broll": [{"caminho": "nao deve ser gravado"}],
+                    }
+                ],
+            },
+            gh_run_url="https://github.com/acme/shorts/actions/runs/123",
+        )
+
+        registro = metricas.registro_de_resumo(run_resumo)
+
+        self.assertEqual(registro["qa"]["resultado"], "reprovado")
+        self.assertEqual(registro["qa"]["erros"], ["frames pretos: 1.2s"])
+        self.assertEqual(registro["qa"]["intervalos_pretos"], [
+            {"inicio_s": 2.0, "fim_s": 3.2, "duracao_s": 1.2}
+        ])
+        self.assertEqual(registro["gh_run_url"], run_resumo["gh_run_url"])
+        self.assertIsNone(metricas.url_execucao_segura(
+            "https://user:token@github.com/acme/shorts/actions/runs/123"
+        ))
+        self.assertNotIn("gh_run_url", metricas.registro_de_resumo({
+            **run_resumo, "gh_run_url": "not a URL"
+        }))
+
     def test_acumular_limita_tamanho(self):
         dados = None
         for _ in range(5):

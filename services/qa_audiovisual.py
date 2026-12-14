@@ -25,6 +25,8 @@ DURACAO_LIMITE: Tuple[float, float] = (1.0, 180.0)  # fora disso: erro (fixo)
 FPS_FAIXA_PADRAO: Tuple[float, float] = (24.0, 60.0)  # QA_FPS_MIN/MAX
 PRETO_MAX_CONTINUO_PADRAO: float = 1.0  # QA_PRETO_MAX_S
 PRETO_MAX_FRACAO_PADRAO: float = 0.10  # QA_PRETO_MAX_FRACAO
+BLACKDETECT_D_PADRAO: float = 0.1
+BLACKDETECT_PIX_TH_PADRAO: float = 0.10
 SILENCIO_MAX_CONTINUO_PADRAO: float = 2.0  # QA_SILENCIO_MAX_S
 CLIPPING_DB: float = -0.1
 # Margens padrão (frações da tela); o video_service passa as suas.
@@ -145,12 +147,95 @@ def parse_intervalos(stderr: str, chave_ini: str, chave_dur: str, total: float) 
     return duracoes
 
 
+def parse_intervalos_detalhados(
+    stderr: str, chave_ini: str, chave_fim: str, chave_dur: str, total: float
+) -> List[dict]:
+    """Extrai início, fim e duração de eventos ffmpeg; eventos abertos vão até `total`."""
+    intervalos: List[dict] = []
+    inicio: Optional[float] = None
+    for linha in stderr.splitlines():
+        inicio_match = re.search(rf"{re.escape(chave_ini)}:\s*([\d.]+)", linha)
+        fim_match = re.search(rf"{re.escape(chave_fim)}:\s*([\d.]+)", linha)
+        duracao_match = re.search(rf"{re.escape(chave_dur)}:\s*([\d.]+)", linha)
+        if inicio_match:
+            inicio = float(inicio_match.group(1))
+        if inicio is None:
+            continue
+        if fim_match:
+            fim = float(fim_match.group(1))
+            duracao = float(duracao_match.group(1)) if duracao_match else fim - inicio
+        elif duracao_match:
+            duracao = float(duracao_match.group(1))
+            fim = inicio + duracao
+        else:
+            continue
+        fim = min(fim, total)
+        intervalos.append({
+            "inicio_s": inicio,
+            "fim_s": fim,
+            "duracao_s": duracao,
+        })
+        inicio = None
+
+    if inicio is not None:
+        fim = max(inicio, total)
+        intervalos.append({
+            "inicio_s": inicio,
+            "fim_s": fim,
+            "duracao_s": fim - inicio,
+        })
+    return intervalos
+
+
+def _associar_trechos_broll(intervalos: List[dict], timeline_broll: Optional[Sequence[dict]]) -> List[dict]:
+    if not timeline_broll:
+        return intervalos
+
+    for intervalo in intervalos:
+        trechos = []
+        for trecho in timeline_broll:
+            try:
+                inicio = float(trecho["inicio_s"])
+                fim = float(trecho["fim_s"])
+                caminho = str(trecho["caminho"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            sobreposicao_ini = max(intervalo["inicio_s"], inicio)
+            sobreposicao_fim = min(intervalo["fim_s"], fim)
+            if sobreposicao_ini < sobreposicao_fim:
+                trechos.append({
+                    "trecho": trecho.get("trecho"),
+                    "inicio_s": inicio,
+                    "fim_s": fim,
+                    "caminho": caminho,
+                })
+        intervalo["trechos_broll"] = trechos
+    return intervalos
+
+
 # ---------------------------------------------------------------- ffmpeg
 def _probe(caminho: str) -> dict:
     r = _rodar(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", caminho])
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "ffprobe falhou")
     return json.loads(r.stdout)
+
+
+def detectar_intervalos_pretos(caminho: str, duracao: float) -> List[dict]:
+    """Detecta regiões pretas no vídeo reduzido, ignorando áudio."""
+    filtro = (
+        f"scale=160:-2,blackdetect=d={BLACKDETECT_D_PADRAO:.1f}:"
+        f"pix_th={BLACKDETECT_PIX_TH_PADRAO:.2f}"
+    )
+    resultado = _rodar([
+        "ffmpeg", "-hide_banner", "-nostats", "-i", caminho,
+        "-an", "-vf", filtro, "-f", "null", "-",
+    ])
+    if resultado.returncode != 0:
+        raise RuntimeError(resultado.stderr.strip() or "ffmpeg blackdetect falhou")
+    return parse_intervalos_detalhados(
+        resultado.stderr, "black_start", "black_end", "black_duration", duracao
+    )
 
 
 def _filtrar(caminho: str, flag: str, filtro: str) -> str:
@@ -204,14 +289,24 @@ def _checar_streams(info: dict) -> Tuple[List[str], List[str], float]:
     return erros + e, avisos + a, duracao
 
 
-def _checar_conteudo(caminho: str, duracao: float) -> Tuple[List[str], List[str]]:
+def _checar_conteudo(
+    caminho: str, duracao: float, timeline_broll: Optional[Sequence[dict]] = None
+) -> Tuple[List[str], List[str], List[dict]]:
     erros: List[str] = []
     avisos: List[str] = []
     r = _rodar(["ffmpeg", "-v", "error", "-i", caminho, "-f", "null", "-"])
     linhas = [l for l in r.stderr.splitlines() if l.strip()]
     if r.returncode != 0 or linhas:
         erros.append(f"falha de decodificação: {' | '.join(linhas)[:200]}")
-    pretos = parse_intervalos(_filtrar(caminho, "-vf", "blackdetect=d=0.1:pix_th=0.10"), "black_start", "black_duration", duracao)
+    intervalos_pretos = parse_intervalos_detalhados(
+        _filtrar(
+            caminho, "-vf",
+            f"blackdetect=d={BLACKDETECT_D_PADRAO:.1f}:pix_th={BLACKDETECT_PIX_TH_PADRAO:.2f}",
+        ),
+        "black_start", "black_end", "black_duration", duracao,
+    )
+    intervalos_pretos = _associar_trechos_broll(intervalos_pretos, timeline_broll)
+    pretos = [intervalo["duracao_s"] for intervalo in intervalos_pretos]
     limite_preto = _float_env("QA_PRETO_MAX_S", PRETO_MAX_CONTINUO_PADRAO)
     limite_fracao = _float_env("QA_PRETO_MAX_FRACAO", PRETO_MAX_FRACAO_PADRAO, maximo=1.0)
     if pretos and (max(pretos) > limite_preto or sum(pretos) > limite_fracao * duracao):
@@ -228,23 +323,34 @@ def _checar_conteudo(caminho: str, duracao: float) -> Tuple[List[str], List[str]
         erros.extend(checar_lufs(_medir_lufs(caminho)))
     except (KeyError, TypeError, ValueError, RuntimeError) as err:
         erros.append(f"falha ao medir LUFS: {err}")
-    return erros, avisos
+    return erros, avisos, intervalos_pretos
 
 
-def avaliar_video(caminho: str, pasta_qa: Optional[str] = None) -> Tuple[List[str], List[str]]:
+def avaliar_video(
+    caminho: str,
+    pasta_qa: Optional[str] = None,
+    timeline_broll: Optional[Sequence[dict]] = None,
+) -> Tuple[List[str], List[str]]:
     """Roda todas as checagens; grava frames e qa_report.json em `qa/` ao lado do vídeo."""
     pasta_qa = pasta_qa or os.path.join(os.path.dirname(os.path.abspath(caminho)), "qa")
     erros: List[str] = []
     avisos: List[str] = []
     frames: List[str] = []
+    intervalos_pretos: List[dict] = []
     try:
         erros, avisos, duracao = _checar_streams(_probe(caminho))
-        e, a = _checar_conteudo(caminho, duracao)
+        e, a, intervalos_pretos = _checar_conteudo(caminho, duracao, timeline_broll)
         erros, avisos = erros + e, avisos + a
         frames = _extrair_frames(caminho, duracao, pasta_qa)
     except Exception as err:  # ffprobe ausente, JSON inválido, timeout...
         erros.append(f"QA não executou: {err}")
     os.makedirs(pasta_qa, exist_ok=True)
     with open(os.path.join(pasta_qa, "qa_report.json"), "w", encoding="utf-8") as f:
-        json.dump({"video": caminho, "erros": erros, "avisos": avisos, "frames": frames}, f, ensure_ascii=False, indent=2)
+        json.dump({
+            "video": caminho,
+            "erros": erros,
+            "avisos": avisos,
+            "frames": frames,
+            "intervalos_frames_pretos": intervalos_pretos,
+        }, f, ensure_ascii=False, indent=2)
     return erros, avisos

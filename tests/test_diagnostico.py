@@ -55,7 +55,17 @@ class ResumoTest(unittest.TestCase):
             mock.patch.object(bot_main, "_criar_media_manager", return_value=mm),
             mock.patch.object(bot_main, "escolher_fundo_e_criar_video", return_value="out.mp4"),
             mock.patch.object(bot_main, "validar_video_final", return_value=True),
-            mock.patch.object(bot_main, "fazer_upload_youtube", return_value="id1"),
+            mock.patch.object(
+                bot_main,
+                "fazer_upload_youtube",
+                return_value=mock.Mock(
+                    video_id="id1",
+                    status="PUBLICADO",
+                    publish_at=None,
+                    reutilizada=False,
+                    colisao_agendamento=False,
+                ),
+            ),
             mock.patch.object(bot_main, "HISTORICO_PATH", os.path.join(self.tmp.name, "historico_roteiros.json")),
         ]
         for p in patches:

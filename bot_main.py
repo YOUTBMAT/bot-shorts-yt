@@ -12,14 +12,18 @@ from types import ModuleType
 from typing import Any, Dict, List, Optional
 
 from services.media_service import _criar_media_manager
-from services.metricas import METRICAS_PATH, registrar_execucao
+from services.metricas import METRICAS_PATH, registrar_execucao, url_execucao_segura
 from services.editorial import registrar_historico
 from services.notificacao_service import notificar_resultado
 from services.preflight_service import verificar_preflight
 from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini, ultimas_tentativas
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
-from services.youtube_service import fazer_upload_youtube
+from services.youtube_service import (
+    criar_plano_publicacao,
+    fazer_upload_youtube,
+    obter_modo_publicacao,
+)
 
 resource: Optional[ModuleType]
 try:
@@ -106,10 +110,28 @@ def _tabela_markdown(resumo: Dict[str, Any]) -> str:
     if contagem:
         linhas += ["", "| Motivo (roteiro) | Tentativas |", "|---|---|"]
         linhas += [f"| {m} | {n} |" for m, n in sorted(contagem.items())]
+    publicacao = resumo.get("publicacao")
+    if isinstance(publicacao, dict):
+        linhas += [
+            "",
+            f"Modo de publicação: {publicacao.get('modo', '-')}",
+            f"Estado: {publicacao.get('status', '-')}",
+        ]
+        if publicacao.get("publish_at"):
+            linhas.append(f"publishAt (UTC): {publicacao['publish_at']}")
+        if publicacao.get("colisao_agendamento"):
+            linhas.append("Agendamento existente com horário diferente; nenhum upload foi feito.")
     return "\n".join(linhas) + "\n"
 
 
-def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float, fallback_midia: Optional[bool] = None) -> Dict[str, Any]:
+def _gravar_resumo(
+    resultado: str,
+    dry_run: bool,
+    duracao_total: float,
+    fallback_midia: Optional[bool] = None,
+    publicacao: Optional[Dict[str, Any]] = None,
+    qa: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução. Devolve o resumo."""
     resumo = {
         "resultado": resultado,
@@ -119,6 +141,13 @@ def _gravar_resumo(resultado: str, dry_run: bool, duracao_total: float, fallback
         "etapas": list(_diagnostico),
         "tentativas_roteiro": ultimas_tentativas(),
     }
+    if publicacao is not None:
+        resumo["publicacao"] = publicacao
+    if qa is not None:
+        resumo["qa"] = qa
+    gh_run_url = url_execucao_segura(os.environ.get("GH_RUN_URL", ""))
+    if gh_run_url:
+        resumo["gh_run_url"] = gh_run_url
     try:
         with open(RUN_SUMMARY_PATH, "w", encoding="utf-8") as arquivo:
             json.dump(resumo, arquivo, ensure_ascii=False, indent=2)
@@ -137,6 +166,43 @@ def _registrar_metricas(resumo: Dict[str, Any]) -> None:
         registrar_execucao(resumo, os.path.join(os.path.dirname(RUN_SUMMARY_PATH), METRICAS_PATH))
     except Exception as err:
         print(f"⚠️ Não foi possível gravar as métricas ({redigir(err)}).")
+
+
+def _resumo_qa(caminho_video: str, aprovado: bool) -> Dict[str, Any]:
+    caminho_report = os.path.join(
+        os.path.dirname(os.path.abspath(caminho_video)), "qa", "qa_report.json"
+    )
+    try:
+        with open(caminho_report, encoding="utf-8") as arquivo:
+            report = json.load(arquivo)
+    except (OSError, ValueError) as err:
+        return {
+            "resultado": "aprovado" if aprovado else "reprovado",
+            "erros": [f"qa_report.json indisponível: {redigir(err)}"],
+            "intervalos_pretos": [],
+        }
+    if not isinstance(report, dict):
+        return {
+            "resultado": "aprovado" if aprovado else "reprovado",
+            "erros": ["qa_report.json inválido"],
+            "intervalos_pretos": [],
+        }
+
+    erros = report.get("erros", [])
+    intervalos = report.get("intervalos_frames_pretos", [])
+    return {
+        "resultado": "aprovado" if aprovado else "reprovado",
+        "erros": [redigir(erro) for erro in erros if isinstance(erro, str)] if isinstance(erros, list) else [],
+        "intervalos_pretos": [
+            {
+                chave: float(intervalo[chave])
+                for chave in ("inicio_s", "fim_s", "duracao_s")
+                if isinstance(intervalo, dict) and isinstance(intervalo.get(chave), (int, float))
+            }
+            for intervalo in intervalos
+            if isinstance(intervalo, dict)
+        ] if isinstance(intervalos, list) else [],
+    }
 
 
 def _usou_fallback_local(media_manager) -> Optional[bool]:
@@ -218,9 +284,13 @@ def main(dry_run: Optional[bool] = None) -> None:
     resultado = "falha"
     titulo: Optional[str] = None
     video_id: Optional[str] = None
+    publicacao_resumo: Optional[Dict[str, Any]] = None
+    qa_resumo: Optional[Dict[str, Any]] = None
+    video_path: Optional[str] = None
     _diagnostico.clear()
 
     try:
+        modo_publicacao = obter_modo_publicacao()
         titulo, roteiro = _rodar_etapa("🧠 Gemini", tempos, gerar_roteiro_gemini)
 
         def gerar_audio():
@@ -234,22 +304,55 @@ def main(dry_run: Optional[bool] = None) -> None:
         video_path = _rodar_etapa(
             "🎬 Render", tempos, escolher_fundo_e_criar_video, roteiro, audio_path, media_manager
         )
-        if not validar_video_final(video_path):
+        qa_aprovado = validar_video_final(video_path, media_manager.timeline_broll)
+        qa_resumo = _resumo_qa(video_path, qa_aprovado)
+        if not qa_aprovado:
             erro = ValueError("❌ CRÍTICO: o vídeo não passou nos critérios de qualidade; upload cancelado.")
             _registrar_etapa("✅ Validação", "falha", 0.0, erro)
             raise erro
+        if not dry_run:
+            media_manager.confirmar_usos_pendentes()
+        plano_publicacao = criar_plano_publicacao(
+            titulo,
+            roteiro,
+            media_manager.proveniencia(media_manager.usados_nesta_execucao),
+            modo_publicacao,
+        )
         if dry_run:
+            publicacao_resumo = {
+                "modo": plano_publicacao["modo"],
+                "status": "DRY_RUN",
+                "publish_at": plano_publicacao["publish_at"],
+                "insert_body": plano_publicacao["body"],
+            }
+            print(
+                "🧪 Plano de videos.insert (nenhuma chamada será feita):\n"
+                + json.dumps(plano_publicacao["body"], ensure_ascii=False, indent=2)
+            )
             roteiro_hash = hashlib.sha256(roteiro.encode("utf-8")).hexdigest()
             print(
                 f"🧪 DRY-RUN: upload ignorado.\n  vídeo: {os.path.abspath(video_path)}\n"
                 f"  título: {titulo}\n  hash do roteiro: {roteiro_hash}\n  caracteres do roteiro: {len(roteiro)}"
             )
         else:
-            video_id = _rodar_etapa(
+            resultado_publicacao = _rodar_etapa(
                 "🚀 Upload", tempos, fazer_upload_youtube, video_path, titulo, roteiro,
                 midias=media_manager.proveniencia(media_manager.usados_nesta_execucao),
+                modo=plano_publicacao["modo"],
+                publish_at=plano_publicacao["publish_at"],
             )
-            _registrar_historico_roteiro(titulo, roteiro)
+            video_id = resultado_publicacao.video_id
+            publicacao_resumo = {
+                "modo": plano_publicacao["modo"],
+                "status": resultado_publicacao.status,
+                "publish_at": resultado_publicacao.publish_at,
+                "video_id": video_id,
+                "reutilizada": resultado_publicacao.reutilizada,
+                "colisao_agendamento": resultado_publicacao.colisao_agendamento,
+                "publish_at_solicitado": plano_publicacao["publish_at"],
+            }
+            if not resultado_publicacao.reutilizada:
+                _registrar_historico_roteiro(titulo, roteiro)
     except Exception as err:
         print(f"\n{err}")
         tempos["🏁 Total (com erro)"] = time.perf_counter() - inicio_total
@@ -261,7 +364,8 @@ def main(dry_run: Optional[bool] = None) -> None:
         resultado = "dry-run" if dry_run else "sucesso"
     finally:
         resumo = _gravar_resumo(
-            resultado, dry_run, time.perf_counter() - inicio_total, _usou_fallback_local(media_manager)
+            resultado, dry_run, time.perf_counter() - inicio_total,
+            _usou_fallback_local(media_manager), publicacao_resumo, qa_resumo,
         )
         _registrar_metricas(resumo)
         if not dry_run:

@@ -27,6 +27,13 @@ def _api(codigo):
     return errors.APIError(codigo, {"error": {"message": "x"}})
 
 
+def _quota_api():
+    return errors.APIError(
+        429,
+        {"error": {"message": "quota exhausted", "status": "RESOURCE_EXHAUSTED"}},
+    )
+
+
 @mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k", "GEMINI_MODELS": "m1,m2"})
 @mock.patch.object(ss.time, "sleep")
 class GerarRoteiroTest(unittest.TestCase):
@@ -39,8 +46,10 @@ class GerarRoteiroTest(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def _run(self, client):
-        with mock.patch.object(ss.genai, "Client", return_value=client):
-            return ss.gerar_roteiro_gemini()
+        with mock.patch.object(ss.genai, "Client", return_value=client) as factory:
+            result = ss.gerar_roteiro_gemini()
+        self.client_factory = factory
+        return result
 
     def _modelos_usados(self, client):
         return [c.kwargs["model"] for c in client.models.generate_content.call_args_list]
@@ -49,12 +58,33 @@ class GerarRoteiroTest(unittest.TestCase):
         c = _client(_resp(JSON_OK))
         self.assertEqual(self._run(c), ("Titulo bom palavra", ROTEIRO_OK))
         sleep.assert_not_called()
+        options = self.client_factory.call_args.kwargs["http_options"]
+        self.assertEqual(options.retry_options.attempts, 1)
 
-    def test_503_esgota_modelo_e_cai_no_fallback(self, sleep):
-        c = _client(_api(503), _api(503), _api(503), _resp(JSON_OK))
+    def test_429_cota_pula_direto_para_o_proximo_modelo(self, sleep):
+        c = _client(_quota_api(), _resp(JSON_OK))
         self.assertEqual(self._run(c)[0], "Titulo bom palavra")
-        self.assertEqual(self._modelos_usados(c), ["m1", "m1", "m1", "m2"])
-        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(self._modelos_usados(c), ["m1", "m2"])
+        self.assertEqual(
+            ss.ultimas_tentativas(),
+            [
+                {"modelo": "m1", "tentativa": 1, "motivo": "api_transitorio"},
+                {"modelo": "m2", "tentativa": 1, "motivo": "ok"},
+            ],
+        )
+        sleep.assert_not_called()
+
+    def test_503_faz_uma_retentativa_apos_cinco_segundos(self, sleep):
+        c = _client(_api(503), _resp(JSON_OK))
+        self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+        self.assertEqual(self._modelos_usados(c), ["m1", "m1"])
+        sleep.assert_called_once_with(5.0)
+
+    def test_503_persistente_avanca_ao_proximo_modelo(self, sleep):
+        c = _client(_api(503), _api(503), _resp(JSON_OK))
+        self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+        self.assertEqual(self._modelos_usados(c), ["m1", "m1", "m2"])
+        sleep.assert_called_once_with(5.0)
 
     def test_401_permanente_falha_sem_retry(self, sleep):
         c = _client(_api(401))
