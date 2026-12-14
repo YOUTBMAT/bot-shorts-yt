@@ -10,7 +10,7 @@ from models.media import FundoInvalidoError
 from moviepy.editor import AudioFileClip, CompositeVideoClip, VideoClip, VideoFileClip, concatenate_videoclips
 from services.media_service import MEDIA_MAX_TENTATIVAS, MediaManager
 from typing import List, Optional, Tuple
-from services.video.audio import _carregar_musica_de_fundo, montar_audio_final
+from services.video.audio import _carregar_musica_de_fundo, montar_audio_final, normalizar_loudness_arquivo
 from services.video.constantes import BROLL_FOLGA_MINIMA_PARA_VARIAR_INICIO, BROLL_MAX_SEGMENTOS, BROLL_MAX_TENTATIVAS_POR_SEGMENTO, BROLL_SEGMENTO_DURACAO_ALVO, BROLL_SEGMENTO_DURACAO_MINIMA, DEBUG_RENDER, DEBUG_RENDER_DIR, FADE_TIME, MUSICA_PATH, RENDER_BITRATE, RENDER_PRESET, RENDER_THREADS, SAFE_AREA_BOTTOM, SAFE_AREA_SIDE, SAFE_AREA_TOP, VIDEO_SAIDA_PATH
 from services.video.depuracao import _debug_aplicar_borda_canvas, _debug_registrar, _debug_registrar_composicao
 from services.video.efeitos import _aplicar_fade_video_suave, _aplicar_ken_burns, _aplicar_vinheta, _criar_barra_progresso, _redimensionar_para_vertical
@@ -586,6 +586,7 @@ def criar_video(
             threads=RENDER_THREADS,
             logger=None,
         )
+        normalizar_loudness_arquivo(caminho_saida)
         print(f"🎬 Render concluído em {time.perf_counter() - inicio_render:.2f}s")
 
         return caminho_saida, caminhos_usados

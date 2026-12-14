@@ -47,11 +47,13 @@ Roda todo dia às 18:00 UTC (15:00 em Brasília) e manualmente (`workflow_dispat
 
 ```sh
 python -m pip install -r requirements.txt
+python bot_main.py --check
 python bot_main.py --dry-run
 python -m unittest discover -s tests -v
 ```
 
 Nunca adicione credenciais ao repositório.
+`.env.example` lista as variáveis aceitas, incluindo o webhook opcional `SHORTS_WEBHOOK_URL`; o bot não carrega arquivos `.env` automaticamente. Configure-as no ambiente do processo. Veja `docs/SETUP.md`.
 
 ## Documentação
 

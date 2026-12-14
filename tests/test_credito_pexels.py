@@ -34,9 +34,21 @@ class TestCreditoPexels(unittest.TestCase):
         midias = [_pexels(f"Autor{i:04d}" + "x" * 80) for i in range(200)]
         descricao = yt.montar_descricao("roteiro " * 10, midias)
         self.assertLessEqual(len(descricao), yt.YOUTUBE_DESCRICAO_MAX)
+        self.assertLessEqual(len(descricao.encode("utf-8")), yt.YOUTUBE_DESCRICAO_MAX)
         self.assertTrue(descricao.endswith(PEXELS_LINK))
         self.assertIn("Vídeos: Autor0000", descricao)
         self.assertNotIn("Autor0199", descricao)
+
+    def test_validacao_dos_limites_de_metadados(self):
+        yt._validar_metadados("t" * 100, "á" * 2500, ["x" * 500])
+        for titulo, descricao, tags in (
+            ("t" * 101, "ok", []),
+            ("ok", "á" * 2501, []),
+            ("ok", "ok", ["x" * 501]),
+        ):
+            with self.subTest(titulo=len(titulo), descricao=len(descricao), tags=sum(map(len, tags))):
+                with self.assertRaisesRegex(ValueError, "Metadados inválidos"):
+                    yt._validar_metadados(titulo, descricao, tags)
 
 
 if __name__ == "__main__":

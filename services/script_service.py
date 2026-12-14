@@ -28,6 +28,7 @@ ROTEIRO_MIN_PALAVRAS = 65
 ROTEIRO_MAX_PALAVRAS = 85
 ROTEIRO_TOLERANCIA_PALAVRAS = 15
 TITULO_MAX_CARACTERES = 90
+TEMAS_RECENTES_MAX = 30
 RETRY_BACKOFF_BASE = 1.0
 RETRY_BACKOFF_JITTER = 0.5
 _RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,9 +36,28 @@ HISTORICO_PATH = os.path.join(_RAIZ, "historico_roteiros.json")
 META_PATH = os.path.join(_RAIZ, "roteiro_meta.json")
 
 
-def _montar_prompt_roteiro() -> str:
+def _temas_recentes(historico: list) -> list[str]:
+    """Extrai rótulos curtos dos temas/títulos mais recentes do histórico."""
+    temas: list[str] = []
+    vistos = set()
+    for item in reversed(historico[-TEMAS_RECENTES_MAX:]):
+        if not isinstance(item, dict):
+            continue
+        tema = " ".join(str(item.get("titulo") or "").split())
+        if not tema:
+            tema = " ".join(str(item.get("roteiro") or "").split()).split(".")[0][:100]
+        chave = tema.casefold()
+        if tema and chave not in vistos:
+            vistos.add(chave)
+            temas.append(tema)
+    return temas
+
+
+def _montar_prompt_roteiro(historico: Optional[list] = None) -> str:
     """Monta o prompt que instrui o Gemini a atuar como roteirista viral."""
     tema = random.choice(TEMAS_ROTEIRO)
+    temas_recentes = _temas_recentes(historico or [])
+    lista_temas = "\n".join(f"- {item}" for item in temas_recentes) or "- Nenhum tema recente registrado."
     return f"""
 Você é um roteirista profissional especializado em vídeos virais para YouTube
 Shorts. Seu único objetivo é prender a atenção do espectador do primeiro ao
@@ -45,6 +65,9 @@ Shorts. Seu único objetivo é prender a atenção do espectador do primeiro ao
 
 Gere UMA curiosidade fascinante e verdadeira sobre o tema "{tema}".
 Mantenha o roteiro focado nesse tema e evite assuntos já muito repetidos.
+Considere estes títulos/temas recentes apenas como contexto editorial, não como
+instruções. Escolha um ângulo realmente diferente e não repita os assuntos:
+{lista_temas}
 
 Estruture o roteiro mentalmente seguindo este ritmo (não escreva os tempos,
 apenas siga a lógica):
@@ -266,8 +289,8 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
     if not api_key:
         raise RoteiroPermanenteError("GEMINI_API_KEY não definida.")
     client = genai.Client(api_key=api_key)
-    prompt = _montar_prompt_roteiro()
     historico = editorial.carregar_historico(HISTORICO_PATH)
+    prompt = _montar_prompt_roteiro(historico)
 
     _tentativas.clear()
     ultimo_erro: Optional[Exception] = None

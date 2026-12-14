@@ -5,16 +5,17 @@ import tempfile
 import unittest
 
 from services import qa_audiovisual as qa
+from services.video.audio import normalizar_loudness_arquivo
 
 
-def _gerar(destino, preto_ate=0.0, silencio=False):
+def _gerar(destino, preto_ate=0.0, silencio=False, volume="0.3"):
     vf = "format=yuv420p"
     if preto_ate:
         vf = f"drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='lt(t,{preto_ate})',format=yuv420p"
     audio = "anullsrc=r=44100:cl=stereo" if silencio else "sine=frequency=440:sample_rate=44100"
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=30:duration=3",
-         "-f", "lavfi", "-i", audio, "-t", "3", "-vf", vf, "-af", "volume=0.3",
+         "-f", "lavfi", "-i", audio, "-t", "3", "-vf", vf, "-af", f"volume={volume}",
          "-c:v", "libx264", "-c:a", "aac", "-shortest", destino],
         check=True, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
@@ -40,6 +41,11 @@ class TestPuras(unittest.TestCase):
         self.assertTrue(qa.checar_duracao(0.5)[0])
         self.assertTrue(qa.checar_duracao(200)[0])
 
+    def test_checar_lufs(self):
+        self.assertEqual(qa.checar_lufs(-14.0), [])
+        self.assertTrue(qa.checar_lufs(-20.0))
+        self.assertTrue(qa.checar_lufs(float("-inf")))
+
     def test_parse_intervalos(self):
         log = "black_start:0 black_end:2 black_duration:2\nsilence_start: 1.0\n"
         self.assertEqual(qa.parse_intervalos(log, "black_start", "black_duration", 3), [2.0])
@@ -53,7 +59,10 @@ class TestReal(unittest.TestCase):
 
     def test_bom_aprovado(self):
         v = os.path.join(self.tmp.name, "bom.mp4")
-        _gerar(v)
+        _gerar(v, volume="0.03")
+        erros, _ = qa.avaliar_video(v)
+        self.assertTrue(any("loudness integrada" in e for e in erros), erros)
+        normalizar_loudness_arquivo(v)
         erros, avisos = qa.avaliar_video(v)
         self.assertEqual(erros, [])
         self.assertTrue(avisos)  # 3s fora do alvo 15-60

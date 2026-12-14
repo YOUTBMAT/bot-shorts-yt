@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from typing import Optional
 
 from google.oauth2.credentials import Credentials
@@ -25,6 +26,11 @@ ESTADO_PUBLICACAO_PATH = "estado_publicacao.json"
 
 
 ESTADO_PUBLICACAO_VERSAO: int = 1  # 0 = formato antigo sem "versao" (migrado ao salvar)
+
+_REDACTAR_QUERY_KEY = re.compile(r"([?&]key=)[^&#\s'\"]+", re.IGNORECASE)
+_REDACTAR_AUTHORIZATION = re.compile(
+    r"(\bauthorization\b\s*[:=]\s*['\"]?)[^,\r\n'\"]+", re.IGNORECASE
+)
 
 
 def _carregar_estado_publicacao() -> dict:
@@ -61,7 +67,9 @@ _DICAS_HTTP = {
 
 
 def _redigir(texto: str, segredos: dict) -> str:
-    """Remove valores sensíveis do token de uma mensagem de log."""
+    """Redige segredos conhecidos, chaves em URLs e valores Authorization."""
+    texto = _REDACTAR_QUERY_KEY.sub(r"\1***", texto)
+    texto = _REDACTAR_AUTHORIZATION.sub(r"\1***", texto)
     for chave in ("token", "refresh_token", "client_secret", "client_id"):
         valor = segredos.get(chave)
         if isinstance(valor, str) and valor:
@@ -102,21 +110,43 @@ def _autores_pexels(midias: Optional[list]) -> list[str]:
 
 def montar_creditos_pexels(midias: Optional[list], limite: int) -> str:
     """Bloco de créditos Pexels (um autor por linha, sem repetir). Vazio sem mídia Pexels.
-    Corta autores do fim se o bloco passar de `limite` caracteres; o link fica sempre."""
+    Corta autores do fim se o bloco passar de `limite` bytes UTF-8; o link fica sempre."""
     if not any(isinstance(m, dict) and m.get("fonte") == "Pexels" for m in midias or []):
         return ""
     linhas = [f"Vídeos: {autor} (Pexels)" for autor in _autores_pexels(midias)]
-    while linhas and len("\n".join([*linhas, PEXELS_CREDITO_LINK])) > limite:
+    while linhas and len("\n".join([*linhas, PEXELS_CREDITO_LINK]).encode("utf-8")) > limite:
         linhas.pop()
-    if len(PEXELS_CREDITO_LINK) > limite:
+    if len(PEXELS_CREDITO_LINK.encode("utf-8")) > limite:
         return ""
     return "\n".join([*linhas, PEXELS_CREDITO_LINK])
 
 
 def montar_descricao(roteiro: str, midias: Optional[list]) -> str:
     base = YOUTUBE_DESCRICAO_TEMPLATE.format(roteiro=roteiro)
-    creditos = montar_creditos_pexels(midias, YOUTUBE_DESCRICAO_MAX - len(base) - len("\n\n"))
+    bytes_base = len(base.encode("utf-8"))
+    creditos = montar_creditos_pexels(
+        midias, YOUTUBE_DESCRICAO_MAX - bytes_base - len("\n\n".encode("utf-8"))
+    )
     return f"{base}\n\n{creditos}" if creditos else base
+
+
+def _validar_metadados(titulo: str, descricao: str, tags: list[str]) -> None:
+    erros = []
+    if not titulo.strip():
+        erros.append("título vazio")
+    if len(titulo) > 100:
+        erros.append(f"título com {len(titulo)} caracteres (máximo 100)")
+    tamanho_descricao = len(descricao.encode("utf-8"))
+    if tamanho_descricao > YOUTUBE_DESCRICAO_MAX:
+        erros.append(f"descrição com {tamanho_descricao} bytes UTF-8 (máximo {YOUTUBE_DESCRICAO_MAX})")
+    if any(not isinstance(tag, str) for tag in tags):
+        erros.append("tags devem ser textos")
+    else:
+        tamanho_tags = sum(len(tag) for tag in tags)
+        if tamanho_tags > 500:
+            erros.append(f"tags com {tamanho_tags} caracteres (máximo 500)")
+    if erros:
+        raise ValueError("Metadados inválidos: " + "; ".join(erros) + ".")
 
 
 def fazer_upload_youtube(
@@ -161,11 +191,13 @@ def fazer_upload_youtube(
     except json.JSONDecodeError as err:
         raise RuntimeError(f"❌ Upload: YOUTUBE_TOKEN_JSON não é um JSON válido ({err}).") from err
 
+    descricao = montar_descricao(roteiro, midias)
+    _validar_metadados(titulo, descricao, YOUTUBE_TAGS)
+
     _registrar_status(estado, roteiro_hash, "EM_ANDAMENTO")
     try:
         credentials = Credentials.from_authorized_user_info(info_token)
         youtube = build("youtube", "v3", credentials=credentials)
-        descricao = montar_descricao(roteiro, midias)
         body = {
             "snippet": {
                 "title": titulo,

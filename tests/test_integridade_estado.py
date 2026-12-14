@@ -75,7 +75,18 @@ class IntegridadeEstadoTest(unittest.TestCase):
         escrever_json_atomico(caminho, {"versao": 1, "publicacoes": {"h": {}}})
         with open(caminho, encoding="utf-8") as f:
             self.assertIn("h", json.load(f)["publicacoes"])
+        with open(caminho + ".bak", encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {"versao": 1, "publicacoes": {}})
         self.assertFalse(os.path.exists(caminho + ".tmp"))
+        self.assertFalse(os.path.exists(caminho + ".bak.tmp"))
+
+    def test_json_corrompido_nao_sobrescreve_backup_nem_estado(self):
+        caminho = self._escrever("estado.json", "{nao e json")
+        with self.assertRaises(ArquivoEstadoInvalidoError):
+            escrever_json_atomico(caminho, {"versao": 1, "publicacoes": {}})
+        with open(caminho, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{nao e json")
+        self.assertFalse(os.path.exists(caminho + ".bak"))
 
     def test_falha_na_troca_mantem_original(self):
         caminho = self._escrever("estado.json", json.dumps({"versao": 1, "publicacoes": {}}))

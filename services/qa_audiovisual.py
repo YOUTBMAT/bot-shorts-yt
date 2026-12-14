@@ -10,6 +10,13 @@ import re
 import subprocess
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from services.video.constantes import (
+    AUDIO_LOUDNESS_RANGE_LU,
+    AUDIO_LOUDNESS_TARGET_LUFS,
+    AUDIO_LOUDNESS_TOLERANCE_LU,
+    AUDIO_LOUDNESS_TRUE_PEAK_DBTP,
+)
+
 LOG = logging.getLogger(__name__)
 
 # Padrões; os limites configuráveis são lidos do ambiente em tempo de chamada.
@@ -101,6 +108,19 @@ def checar_duracao(
     return [], []
 
 
+def checar_lufs(integrada: float) -> List[str]:
+    if not math.isfinite(integrada):
+        return ["loudness integrada não pôde ser medida"]
+    minimo = AUDIO_LOUDNESS_TARGET_LUFS - AUDIO_LOUDNESS_TOLERANCE_LU
+    maximo = AUDIO_LOUDNESS_TARGET_LUFS + AUDIO_LOUDNESS_TOLERANCE_LU
+    if not minimo <= integrada <= maximo:
+        return [
+            f"loudness integrada {integrada:.1f} LUFS fora do alvo "
+            f"{AUDIO_LOUDNESS_TARGET_LUFS:.1f} ± {AUDIO_LOUDNESS_TOLERANCE_LU:.1f} LUFS"
+        ]
+    return []
+
+
 def _parse_fps(texto: str) -> float:
     num, _, den = texto.partition("/")
     try:
@@ -135,6 +155,23 @@ def _probe(caminho: str) -> dict:
 
 def _filtrar(caminho: str, flag: str, filtro: str) -> str:
     return _rodar(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, flag, filtro, "-f", "null", "-"]).stderr
+
+
+def _medir_lufs(caminho: str) -> float:
+    filtro = (
+        f"loudnorm=I={AUDIO_LOUDNESS_TARGET_LUFS}:"
+        f"TP={AUDIO_LOUDNESS_TRUE_PEAK_DBTP}:LRA={AUDIO_LOUDNESS_RANGE_LU}:"
+        "print_format=json"
+    )
+    resultado = _rodar(["ffmpeg", "-hide_banner", "-nostats", "-i", caminho, "-af", filtro, "-f", "null", "-"])
+    if resultado.returncode != 0:
+        raise RuntimeError(resultado.stderr.strip() or "ffmpeg falhou ao medir LUFS")
+    inicio = resultado.stderr.rfind("{")
+    fim = resultado.stderr.find("}", inicio)
+    if inicio < 0 or fim < 0:
+        raise RuntimeError("ffmpeg não retornou a medição de LUFS")
+    dados = json.loads(resultado.stderr[inicio:fim + 1])
+    return float(dados["input_i"])
 
 
 def _extrair_frames(caminho: str, duracao: float, pasta: str) -> List[str]:
@@ -187,6 +224,10 @@ def _checar_conteudo(caminho: str, duracao: float) -> Tuple[List[str], List[str]
     m = re.search(r"max_volume:\s*(-?[\d.]+) dB", saida_audio)
     if m and float(m.group(1)) >= CLIPPING_DB:
         avisos.append(f"possível clipping (max_volume {m.group(1)} dB)")
+    try:
+        erros.extend(checar_lufs(_medir_lufs(caminho)))
+    except (KeyError, TypeError, ValueError, RuntimeError) as err:
+        erros.append(f"falha ao medir LUFS: {err}")
     return erros, avisos
 
 

@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from googleapiclient.errors import HttpError
+from requests.exceptions import ConnectionError
 
 from services import youtube_service as yt
 
@@ -70,6 +71,25 @@ class EstadoPublicacaoTest(unittest.TestCase):
         self.assertEqual(self._estado()[self._hash("r")]["status"], "FALHA")
         self.assertIn("HTTP 403", str(ctx.exception))
         self.assertIn("cota", str(ctx.exception))
+
+    def test_redige_query_key_e_authorization_em_erro_requests(self):
+        chave = "fake-api-key-value"
+        token = "fake-bearer-token"
+        url = f"https://example.invalid/api?key={chave}&q=test"
+        erro = ConnectionError(f"Falha em {url}; Authorization: Bearer {token}")
+
+        mensagem = yt._mensagem_erro_upload(erro, {})
+
+        self.assertIn("?key=***&q=test", mensagem)
+        self.assertIn("Authorization: ***", mensagem)
+        self.assertNotIn(chave, mensagem)
+        self.assertNotIn(token, mensagem)
+
+    def test_metadados_invalidos_nao_iniciam_upload(self):
+        with self.assertRaisesRegex(ValueError, "máximo 100"):
+            yt.fazer_upload_youtube(self.video, "t" * 101, "r")
+        self.assertFalse(os.path.exists(self.estado))
+        self.execute.assert_not_called()
 
     def test_em_andamento_nao_republica(self):
         with open(self.estado, "w", encoding="utf-8") as f:

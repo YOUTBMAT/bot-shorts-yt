@@ -50,8 +50,30 @@ def ler_json_versionado(caminho: str, nome: str, versao_atual: int):
 
 
 def escrever_json_atomico(caminho: str, dados) -> None:
-    """Grava JSON em '<caminho>.tmp' e troca com os.replace; o original nunca fica pela metade."""
+    """Grava JSON atomicamente, preservando a versão válida anterior em '.bak'."""
     temporario = caminho + ".tmp"
+    backup = caminho + ".bak"
+    backup_temporario = backup + ".tmp"
+
+    if os.path.exists(caminho):
+        with open(caminho, "rb") as arquivo:
+            anterior = arquivo.read()
+        try:
+            json.loads(anterior)
+        except (UnicodeDecodeError, ValueError) as err:
+            raise ArquivoEstadoInvalidoError(
+                f"Não foi possível preservar '{caminho}': o estado atual não contém JSON válido."
+            ) from err
+        try:
+            with open(backup_temporario, "wb") as arquivo:
+                arquivo.write(anterior)
+                arquivo.flush()
+                os.fsync(arquivo.fileno())
+            os.replace(backup_temporario, backup)
+        finally:
+            if os.path.exists(backup_temporario):
+                os.remove(backup_temporario)
+
     with open(temporario, "w", encoding="utf-8") as arquivo:
         json.dump(dados, arquivo, ensure_ascii=False, indent=2)
         arquivo.write("\n")

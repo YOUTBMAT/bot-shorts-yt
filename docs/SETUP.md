@@ -31,9 +31,13 @@ Opcionais:
 - `PEXELS_API_KEY`: ativa o B-roll do Pexels. Sem ela, usa só mídia local/`fundo.mp4`.
 - `GEMINI_MODELS`: lista de modelos separados por vírgula, em ordem de tentativa. Padrão: `gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` (`DEFAULT_MODELS` em `services/script_service.py`).
 - `TTS_VOICE`: voz do Edge TTS. Padrão `pt-BR-AntonioNeural`.
+- `TTS_VOICES_FALLBACK`: vozes Edge TTS reserva, separadas por vírgula. Padrão `pt-BR-FranciscaNeural`; valor vazio desativa a reserva.
 - `DRY_RUN`: `1`, `true` ou `yes` para não publicar.
+- `SHORTS_WEBHOOK_URL`: opcional; webhook compatível com payload JSON `content` (por exemplo, Discord) para avisos de sucesso/falha. Não envia durante `--dry-run`; falhas de notificação são avisadas no log sem interromper o pipeline.
 
-No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY`).
+O arquivo `.env.example` é um modelo de referência, não é carregado automaticamente pelo código. Configure as variáveis no ambiente do processo ou nos secrets/variables do GitHub Actions; nunca preencha nem versione credenciais.
+
+No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY` e, opcionalmente, `SHORTS_WEBHOOK_URL`).
 
 ## Gerar o token OAuth
 1. No Google Cloud, crie um projeto, ative a YouTube Data API v3 e crie um OAuth client do tipo "Desktop app".
@@ -43,10 +47,11 @@ No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`
 
 ## Executar sem publicar
 ```sh
+python bot_main.py --check         # valida pré-requisitos sem gerar vídeo
 python bot_main.py --dry-run     # Linux
 .venv\Scripts\python bot_main.py --dry-run     # Windows
 ```
-Gera `video_final.mp4`, valida e para. Não faz upload nem toca em `estado_publicacao.json`.
+`--check` verifica FFmpeg/ffprobe, configurações, OAuth (incluindo refresh e escopo), assets e pelo menos 1 GiB livre antes de gastar cota de geração. Ele tenta renovar o token OAuth; não publica nem gera mídia. O saldo da cota YouTube deve ser conferido no Google Cloud Console. `--dry-run` gera `video_final.mp4`, valida e para; não faz upload nem toca em `estado_publicacao.json`.
 
 ## Limites e quotas
 - **YouTube Data API**: a documentação atual diz que projetos têm por padrão 100 chamadas de `videos.insert` por dia em bucket próprio (custo 1 por chamada), mais 10.000 unidades/dia para os demais métodos; reinicia à meia-noite do Pacífico. O valor antigo de ~1600 unidades por upload não consta mais nessa página. Confira a cota real no Console (Quotas). Fonte: https://developers.google.com/youtube/v3/determine_quota_cost (consultado em 2026-12-05). O bot publica 1 vídeo/dia, bem abaixo do limite.

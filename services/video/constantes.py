@@ -143,3 +143,7 @@ MUSIC_LOOP: bool = True  # repete a música automaticamente se ela for mais curt
 ENABLE_SOFT_LIMITER: bool = False  # compressão/saturação (tanh) é opcional; ver nota abaixo
 VOICE_COMPRESSION_DRIVE: float = 1.35  # intensidade da saturação, só usada se ENABLE_SOFT_LIMITER=True
 MUSIC_VOLUME_FALLBACK_FRACTION: float = 0.3  # fração de VOICE_VOLUME usada se MUSIC_VOLUME estiver mal configurado
+AUDIO_LOUDNESS_TARGET_LUFS: float = -14.0
+AUDIO_LOUDNESS_TRUE_PEAK_DBTP: float = -1.5
+AUDIO_LOUDNESS_RANGE_LU: float = 11.0
+AUDIO_LOUDNESS_TOLERANCE_LU: float = 1.0

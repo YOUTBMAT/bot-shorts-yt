@@ -19,6 +19,7 @@ class BotMainTest(unittest.TestCase):
             "registrar_historico": mock.patch.object(bot_main, "registrar_historico"),
             "fazer_upload_youtube": mock.patch.object(bot_main, "fazer_upload_youtube", return_value="id1"),
             "registrar_execucao": mock.patch.object(bot_main, "registrar_execucao"),
+            "notificar_resultado": mock.patch.object(bot_main, "notificar_resultado"),
         }
         self.m = {k: p.start() for k, p in patches.items()}
         self.addCleanup(mock.patch.stopall)
@@ -35,6 +36,8 @@ class BotMainTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DRY_RUN": ""}):
             self._run()
         self.m["fazer_upload_youtube"].assert_called_once()
+        resumo, titulo, video_id = self.m["notificar_resultado"].call_args.args
+        self.assertEqual((resumo["resultado"], titulo, video_id), ("sucesso", "Tit", "id1"))
 
     def test_historico_so_apos_upload_ok(self):
         self._run(dry_run=False)
@@ -43,12 +46,17 @@ class BotMainTest(unittest.TestCase):
     def test_dry_run_nao_grava_historico(self):
         self._run(dry_run=True)
         self.m["registrar_historico"].assert_not_called()
+        self.m["notificar_resultado"].assert_not_called()
 
     def test_upload_falho_nao_grava_historico(self):
         self.m["fazer_upload_youtube"].side_effect = RuntimeError("x")
         with self.assertRaises(SystemExit):
             self._run(dry_run=False)
         self.m["registrar_historico"].assert_not_called()
+        resumo, titulo, video_id = self.m["notificar_resultado"].call_args.args
+        self.assertEqual(resumo["resultado"], "falha")
+        self.assertEqual(titulo, "Tit")
+        self.assertIsNone(video_id)
 
     def test_falha_ao_gravar_historico_nao_derruba(self):
         self.m["registrar_historico"].side_effect = OSError("disco")

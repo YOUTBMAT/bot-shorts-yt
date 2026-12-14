@@ -107,6 +107,13 @@ class ValidacaoTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GEMINI_MODELS": " a , b ,"}):
             self.assertEqual(ss._modelos(), ["a", "b"])
 
+    def test_prompt_inclui_apenas_os_30_temas_mais_recentes(self):
+        historico = [{"titulo": f"Tema {indice}"} for indice in range(35)]
+        prompt = ss._montar_prompt_roteiro(historico)
+        self.assertIn("- Tema 34", prompt)
+        self.assertIn("- Tema 5", prompt)
+        self.assertNotIn("- Tema 4", prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
