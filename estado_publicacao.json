@@ -390,6 +390,53 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "bb04573e340bac80d90f030de06fc888d741b44b19382a69f4d11bb59c28b66b": {
+      "status": "AGENDADO",
+      "video_id": "EhE-u73QfiU",
+      "publish_at": "2026-12-16T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "32680837",
+          "url": "https://www.pexels.com/video/dynamic-solar-animation-with-flare-effects-32680837/",
+          "autor": "Nicola Narracci",
+          "autor_url": "https://www.pexels.com/@nicola-narracci-157460431",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "8011404",
+          "url": "https://www.pexels.com/video/circular-magnets-bumping-each-other-8011404/",
+          "autor": "Thirdman",
+          "autor_url": "https://www.pexels.com/@thirdman",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "6208722",
+          "url": "https://www.pexels.com/video/young-woman-working-in-physics-experiment-6208722/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "6208950",
+          "url": "https://www.pexels.com/video/man-doing-experiment-6208950/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "32681111",
+          "url": "https://www.pexels.com/video/dynamic-solar-flare-animation-in-space-32681111/",
+          "autor": "Nicola Narracci",
+          "autor_url": "https://www.pexels.com/@nicola-narracci-157460431",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
