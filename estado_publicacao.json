@@ -484,6 +484,37 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "de7ddee8f8afa5b15f2a321f2f07ff76111f4f327b236a2107bfad1c3b139f89": {
+      "status": "AGENDADO",
+      "video_id": "RpAri587AhY",
+      "publish_at": "2026-12-18T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "7580474",
+          "url": "https://www.pexels.com/video/close-up-view-of-a-man-while-having-his-eyes-checked-7580474/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "3993112",
+          "url": "https://www.pexels.com/video/sea-water-3993112/",
+          "autor": "Vladimir Koshenkov",
+          "autor_url": "https://www.pexels.com/@vladimir-koshenkov-2187789",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7580474",
+          "url": "https://www.pexels.com/video/close-up-view-of-a-man-while-having-his-eyes-checked-7580474/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
