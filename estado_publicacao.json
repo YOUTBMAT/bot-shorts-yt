@@ -515,6 +515,45 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "dfb3be2d30bc0929ad3f19eebef47db9278009751f7794daa988b7c0f37a1232": {
+      "status": "AGENDADO",
+      "video_id": "lWiYWtPKkoA",
+      "publish_at": "2026-12-19T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "15643058",
+          "url": "https://www.pexels.com/video/close-up-of-the-moon-on-its-first-quarter-phase-15643058/",
+          "autor": "Jari Lobo",
+          "autor_url": "https://www.pexels.com/@jari-lobo-456989711",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "39808227",
+          "url": "https://www.pexels.com/video/full-moon-in-night-sky-lunar-close-up-39808227/",
+          "autor": "Dave Planes",
+          "autor_url": "https://www.pexels.com/@dave-planes-2151928124",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "4182916",
+          "url": "https://www.pexels.com/video/a-magical-background-4182916/",
+          "autor": "Oleg Gamulinskii",
+          "autor_url": "https://www.pexels.com/@oleg-gamulinskii-755060",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "27034708",
+          "url": "https://www.pexels.com/video/the-earth-is-shown-in-this-image-27034708/",
+          "autor": "Nino Souza",
+          "autor_url": "https://www.pexels.com/@ninosouza",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
