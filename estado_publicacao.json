@@ -554,6 +554,53 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "11c1779cdbece5e829bd02e195a33ba32986ec7cb1f790a79ee080e6e911c38f": {
+      "status": "AGENDADO",
+      "video_id": "uCS23yfGJuU",
+      "publish_at": "2026-12-20T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "40913588",
+          "url": "https://www.pexels.com/video/aerial-view-of-residential-area-in-black-and-white-40913588/",
+          "autor": "Altaf Shah",
+          "autor_url": "https://www.pexels.com/@altaf-shah-3143825",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "9981368",
+          "url": "https://www.pexels.com/video/drone-shot-of-ancient-ruins-on-seashore-9981368/",
+          "autor": "Александр Костров",
+          "autor_url": "https://www.pexels.com/@97162728",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "34835543",
+          "url": "https://www.pexels.com/video/dazzling-aerial-view-of-richmond-city-at-night-34835543/",
+          "autor": "K",
+          "autor_url": "https://www.pexels.com/@kelly",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "33421811",
+          "url": "https://www.pexels.com/video/4k-aerial-view-of-urban-destruction-site-33421811/",
+          "autor": "Keysi Estrada",
+          "autor_url": "https://www.pexels.com/@keysi-estrada-2151553493",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7318087",
+          "url": "https://www.pexels.com/video/ocean-surface-7318087/",
+          "autor": "Pavel Danilyuk",
+          "autor_url": "https://www.pexels.com/@pavel-danilyuk",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
