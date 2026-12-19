@@ -601,6 +601,53 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "dc5ba1d43668a24cabaed84d96a399f118754841c4d2e3894940d77a6c9df0ba": {
+      "status": "AGENDADO",
+      "video_id": "WZ9_2fObs1k",
+      "publish_at": "2026-12-20T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "38273089",
+          "url": "https://www.pexels.com/video/seagull-soaring-in-clear-blue-sky-38273089/",
+          "autor": "Mytho Digital",
+          "autor_url": "https://www.pexels.com/@mytho",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7298096",
+          "url": "https://www.pexels.com/video/blinking-eye-close-up-7298096/",
+          "autor": "Kindel Media",
+          "autor_url": "https://www.pexels.com/@kindelmedia",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "28077187",
+          "url": "https://www.pexels.com/video/flying-seagulls-in-the-sky-28077187/",
+          "autor": "Engin Akyurt",
+          "autor_url": "https://www.pexels.com/@enginakyurt",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "3911117",
+          "url": "https://www.pexels.com/video/birds-india-varanasi-big-river-3911117/",
+          "autor": "av",
+          "autor_url": "https://www.pexels.com/@avshek",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "6208722",
+          "url": "https://www.pexels.com/video/young-woman-working-in-physics-experiment-6208722/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
