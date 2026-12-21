@@ -29,7 +29,7 @@ Mínimas:
 
 Opcionais:
 - `PEXELS_API_KEY`: ativa o B-roll do Pexels. Sem ela, usa só mídia local/`fundo.mp4`.
-- `GEMINI_MODELS`: lista de modelos separados por vírgula, em ordem de tentativa. Padrão: `gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` (`DEFAULT_MODELS` em `services/script_service.py`).
+- `GEMINI_MODELS`: lista de modelos separados por vírgula, em ordem de tentativa. Padrão: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` (`DEFAULT_MODELS` em `services/script_service.py`); uma lista definida no ambiente substitui essa ordem.
 - `TTS_VOICE`: voz do Edge TTS. Padrão `pt-BR-AntonioNeural`.
 - `TTS_VOICES_FALLBACK`: vozes Edge TTS reserva, separadas por vírgula. Padrão `pt-BR-FranciscaNeural`; valor vazio desativa a reserva.
 - `DRY_RUN`: `1`, `true` ou `yes` para não publicar.

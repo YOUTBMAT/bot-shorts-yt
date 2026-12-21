@@ -106,6 +106,10 @@ def _tabela_markdown(resumo: Dict[str, Any]) -> str:
             f"| {e['etapa']} | {e['resultado']} | {e.get('categoria', '-')} | "
             f"{e.get('tentativas', '-')} | {e['duracao_s']} |"
         )
+    linhas += [
+        "",
+        f"Buscas Pexels com fallback landscape: {resumo.get('pexels_fallback_landscape_buscas', 0)}",
+    ]
     contagem = Counter(t["motivo"] for t in resumo.get("tentativas_roteiro", []))
     if contagem:
         linhas += ["", "| Motivo (roteiro) | Tentativas |", "|---|---|"]
@@ -131,6 +135,7 @@ def _gravar_resumo(
     fallback_midia: Optional[bool] = None,
     publicacao: Optional[Dict[str, Any]] = None,
     qa: Optional[Dict[str, Any]] = None,
+    pexels_fallback_landscape_buscas: int = 0,
 ) -> Dict[str, Any]:
     """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução. Devolve o resumo."""
     resumo = {
@@ -138,6 +143,7 @@ def _gravar_resumo(
         "dry_run": dry_run,
         "duracao_total_s": round(duracao_total, 2),
         "fallback_midia": fallback_midia,
+        "pexels_fallback_landscape_buscas": pexels_fallback_landscape_buscas,
         "etapas": list(_diagnostico),
         "tentativas_roteiro": ultimas_tentativas(),
     }
@@ -363,9 +369,20 @@ def main(dry_run: Optional[bool] = None) -> None:
         _log_tempos(tempos)
         resultado = "dry-run" if dry_run else "sucesso"
     finally:
+        pexels_provider = getattr(media_manager, "provider", None)
+        pexels_fallback_landscape_buscas = getattr(
+            pexels_provider, "fallback_landscape_searches", 0
+        )
+        if not isinstance(pexels_fallback_landscape_buscas, int):
+            pexels_fallback_landscape_buscas = 0
+        print(
+            f"🔎 Pexels fallback landscape: {pexels_fallback_landscape_buscas} "
+            "busca(s) nesta execução."
+        )
         resumo = _gravar_resumo(
             resultado, dry_run, time.perf_counter() - inicio_total,
             _usou_fallback_local(media_manager), publicacao_resumo, qa_resumo,
+            pexels_fallback_landscape_buscas=pexels_fallback_landscape_buscas,
         )
         _registrar_metricas(resumo)
         if not dry_run:

@@ -258,7 +258,10 @@ class TestPontuarCandidatoBroll(unittest.TestCase):
         provider.metadata_path = "/tmp/cache_teste_score_path/metadata.json"
         provider._metadata = {}
         provider._rejeitados_nesta_execucao = set()
-        provider._cache_busca_execucao = {"q1": [video_usado, video_novo]}
+        provider._cache_busca_execucao = {
+            ("q1", "portrait"): [video_usado, video_novo],
+            ("q1", "landscape"): [],
+        }
         provider._downloads_nesta_execucao = 0
         with mock.patch.object(provider, "_baixar_arquivo", return_value=True), mock.patch.object(
             provider, "_salvar_metadata"

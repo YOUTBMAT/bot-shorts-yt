@@ -68,11 +68,30 @@ class GerarRoteiroTest(unittest.TestCase):
         self.assertEqual(
             ss.ultimas_tentativas(),
             [
-                {"modelo": "m1", "tentativa": 1, "motivo": "api_transitorio"},
-                {"modelo": "m2", "tentativa": 1, "motivo": "ok"},
+                {
+                    "modelo": "m1",
+                    "tentativa": 1,
+                    "motivo": "api_transitorio",
+                    "duracao_s": mock.ANY,
+                },
+                {
+                    "modelo": "m2",
+                    "tentativa": 1,
+                    "motivo": "ok",
+                    "duracao_s": mock.ANY,
+                },
             ],
         )
         sleep.assert_not_called()
+
+    def test_registra_duracao_de_cada_tentativa(self, sleep):
+        c = _client(_resp("nao e json"), _resp(JSON_OK))
+        with mock.patch.object(ss.time, "perf_counter", side_effect=[10.0, 12.5, 20.0, 21.25]):
+            self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+        self.assertEqual(
+            [tentativa["duracao_s"] for tentativa in ss.ultimas_tentativas()],
+            [2.5, 1.25],
+        )
 
     def test_503_faz_uma_retentativa_apos_cinco_segundos(self, sleep):
         c = _client(_api(503), _resp(JSON_OK))
@@ -133,7 +152,10 @@ class ValidacaoTest(unittest.TestCase):
 
     def test_modelos_padrao_e_env(self):
         with mock.patch.dict(os.environ, {"GEMINI_MODELS": ""}):
-            self.assertEqual(ss._modelos(), ss.DEFAULT_MODELS)
+            self.assertEqual(
+                ss._modelos(),
+                ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+            )
         with mock.patch.dict(os.environ, {"GEMINI_MODELS": " a , b ,"}):
             self.assertEqual(ss._modelos(), ["a", "b"])
 

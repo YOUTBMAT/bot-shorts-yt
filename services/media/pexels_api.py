@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Tuple
 
 from models.media import MediaItem
 from services.media.base import MediaProvider, _validar_arquivo_video
-from services.media.constantes import BROLL_CANDIDATOS_POR_TRECHO_ALVO, BROLL_MAX_QUERIES_POR_TRECHO, BROLL_SCORE_MINIMO, CACHE_DIR, CACHE_METADATA_PATH, MEDIA_VIDEO_DURACAO_MINIMA, MIN_WIDTH, PEXELS_API_URL, PEXELS_FPS_PREFERIDO, PEXELS_MAX_DOWNLOADS, PEXELS_MAX_DOWNLOADS_POR_TRECHO, PEXELS_MAX_RESULTS, PEXELS_MIN_DOWNLOADS_DESEJADOS, PEXELS_ORIENTACAO, PEXELS_RESOLUCAO_PREFERIDA, PEXELS_TIMEOUT_SECONDS, PEXELS_USER_AGENT
+from services.media.constantes import BROLL_CANDIDATOS_POR_TRECHO_ALVO, BROLL_MAX_QUERIES_POR_TRECHO, BROLL_SCORE_MINIMO, CACHE_DIR, CACHE_METADATA_PATH, MEDIA_VIDEO_DURACAO_MINIMA, MIN_WIDTH, PEXELS_API_URL, PEXELS_FPS_PREFERIDO, PEXELS_MAX_DOWNLOADS, PEXELS_MAX_DOWNLOADS_POR_TRECHO, PEXELS_MAX_RESULTS, PEXELS_MIN_DOWNLOADS_DESEJADOS, PEXELS_ORIENTACAO, PEXELS_ORIENTACAO_FALLBACK, PEXELS_RESOLUCAO_PREFERIDA, PEXELS_TIMEOUT_SECONDS, PEXELS_USER_AGENT
 from services.media.pexels_cache import PexelsCacheMixin
 from services.media.queries import PexelsQueriesMixin
 from services.media.scoring import _componentes_score_candidato_broll, _pontuar_candidato_broll
@@ -68,11 +68,11 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         # mesmo Short gerarem a mesma query (comum: "saturn" pode
         # aparecer na cascata de mais de um trecho), a segunda NUNCA
         # dispara uma nova requisição HTTP, só reaproveita a lista já
-        # obtida. Chave = string da query; valor = lista de vídeos crus
+        # obtida. Chave = (query, orientação); valor = lista de vídeos crus
         # retornados pela API (ou lista vazia, se a busca falhou — também
-        # cacheado, para não tentar de novo a mesma query com erro
-        # repetidamente dentro da mesma execução).
-        self._cache_busca_execucao: Dict[str, List[dict]] = {}
+        # cacheado para evitar repetir a mesma combinação nesta execução).
+        self._cache_busca_execucao: Dict[Tuple[str, str], List[dict]] = {}
+        self.fallback_landscape_searches: int = 0
         # Contador de downloads efetivos nesta execução, compartilhado
         # entre o fluxo antigo (`listar_videos`) e o novo por-trecho
         # (`listar_videos_contextual`) — item 19 da Fase 2: nunca deixa o
@@ -114,7 +114,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
             f"corpo={self._sanitizar_corpo_erro(corpo_erro)}"
         )
 
-    def _buscar(self, query: str) -> List[dict]:
+    def _buscar(self, query: str, orientation: str = PEXELS_ORIENTACAO) -> List[dict]:
         """Consulta a API oficial do Pexels (GET /videos/search com header
         `Authorization: <key>`, sem prefixo "Bearer" — formato exigido pela
         API do Pexels). Erros de rede/HTTP/JSON viram RuntimeError com
@@ -132,7 +132,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         xxx)" genérico para tudo.
         """
         parametros = urllib.parse.urlencode(
-            {"query": query, "per_page": PEXELS_MAX_RESULTS, "orientation": PEXELS_ORIENTACAO}
+            {"query": query, "per_page": PEXELS_MAX_RESULTS, "orientation": orientation}
         )
         url = f"{PEXELS_API_URL}?{parametros}"
         requisicao = urllib.request.Request(
@@ -226,6 +226,25 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         print(f"   📡 Pexels API: HTTP={status_code} resultados_recebidos={len(videos)}")
         return videos
 
+    def _buscar_cacheado(self, query: str, orientation: str) -> List[dict]:
+        """Reaproveita a busca somente quando query e orientação coincidem."""
+        chave = (query, orientation)
+        resultados = self._cache_busca_execucao.get(chave)
+        if resultados is None:
+            print(f"   🌐 Cache MISS — consultando Pexels ({orientation})")
+            try:
+                resultados = self._buscar(query, orientation)
+            except RuntimeError as err:
+                print(f"⚠️ {err}")
+                resultados = []
+            self._cache_busca_execucao[chave] = resultados
+        else:
+            print(
+                f"   🗄️ Cache HIT — busca {orientation} "
+                f"(reaproveitando {len(resultados)} resultado(s) já obtidos nesta execução)"
+            )
+        return resultados
+
     def _escolher_arquivo(self, video: dict) -> Optional[dict]:
         """Entre os `video_files` de um resultado do Pexels, escolhe o que
         melhor atende resolução mínima (MIN_WIDTH), priorizando fps e
@@ -317,14 +336,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         for query in queries:
             if len(novos) >= orcamento_restante:
                 break
-            resultados = self._cache_busca_execucao.get(query)
-            if resultados is None:
-                try:
-                    resultados = self._buscar(query)
-                except RuntimeError as err:
-                    print(f"⚠️ {err}")
-                    resultados = []
-                self._cache_busca_execucao[query] = resultados
+            resultados = self._buscar_cacheado(query, PEXELS_ORIENTACAO)
 
             for video in resultados:
                 if len(novos) >= orcamento_restante:
@@ -428,54 +440,70 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
             # requisição nova) de cache MISS (vai consultar a API agora).
             # `_buscar()` já loga HTTP/resultados_recebidos no caso MISS.
             print(f"🔎 Pexels query: \"{query}\"")
-            resultados = self._cache_busca_execucao.get(query)
-            if resultados is None:
-                print("   🌐 Cache MISS — consultando Pexels")
-                try:
-                    resultados = self._buscar(query)
-                except RuntimeError as err:
-                    print(f"⚠️ {err}")
-                    resultados = []
-                self._cache_busca_execucao[query] = resultados
-            else:
-                print(f"   🗄️ Cache HIT — busca (reaproveitando {len(resultados)} resultado(s) já obtidos nesta execução)")
+            resultados = self._buscar_cacheado(query, PEXELS_ORIENTACAO)
 
-            # --- Diagnóstico (itens 2/4): motivos de rejeição são
-            # contados usando EXATAMENTE os filtros que existem abaixo —
-            # nenhuma categoria nova foi inventada para o log. Hoje só
-            # existem 3 filtros nesta cascata: duração mínima, blacklist
-            # de descartados nesta execução, e ausência de um arquivo
-            # (`video_files`) com largura >= MIN_WIDTH. Não há, no código
-            # atual, filtro de orientação, de duplicidade ou de score
-            # mínimo nesta etapa — por isso não aparecem aqui.
-            rejeitados_duracao = 0
-            rejeitados_ja_descartado = 0
-            rejeitados_sem_arquivo_utilizavel = 0
-            validos_desta_query = 0
-            for video in resultados:
-                duracao = video.get("duration", 0)
-                if duracao < MEDIA_VIDEO_DURACAO_MINIMA:
-                    rejeitados_duracao += 1
-                    continue
-                video_id = str(video.get("id"))
-                if video_id in self._rejeitados_nesta_execucao:
-                    rejeitados_ja_descartado += 1
-                    continue
-                arquivo = self._escolher_arquivo(video)
-                if arquivo is None:
-                    rejeitados_sem_arquivo_utilizavel += 1
-                    continue
-                score = _pontuar_candidato_broll(
-                    video, arquivo, indice_query, total_queries, duracao_alvo, ids_evitar_video
+            def avaliar_resultados(videos: List[dict]) -> Tuple[List[Tuple[float, dict, dict, str, str, int]], dict]:
+                avaliados = []
+                rejeitados = {
+                    "duracao": 0,
+                    "ja_descartado": 0,
+                    "sem_arquivo": 0,
+                    "genericos": 0,
+                    "abaixo_limiar": 0,
+                }
+                for video in videos:
+                    duracao = video.get("duration", 0)
+                    if duracao < MEDIA_VIDEO_DURACAO_MINIMA:
+                        rejeitados["duracao"] += 1
+                        continue
+                    video_id = str(video.get("id"))
+                    if video_id in self._rejeitados_nesta_execucao:
+                        rejeitados["ja_descartado"] += 1
+                        continue
+                    arquivo = self._escolher_arquivo(video)
+                    if arquivo is None:
+                        rejeitados["sem_arquivo"] += 1
+                        continue
+                    score = _pontuar_candidato_broll(
+                        video, arquivo, indice_query, total_queries, duracao_alvo, ids_evitar_video
+                    )
+                    if query in PEXELS_QUERIES_FALLBACK_GENERICAS:
+                        rejeitados["genericos"] += 1
+                        continue
+                    if score < BROLL_SCORE_MINIMO:
+                        rejeitados["abaixo_limiar"] += 1
+                        continue
+                    avaliados.append((score, video, arquivo, video_id, query, indice_query))
+                return avaliados, rejeitados
+
+            candidatos_portrait, _ = avaliar_resultados(resultados)
+            quantidade_portrait = len({candidato[3] for candidato in candidatos_portrait})
+            if quantidade_portrait < BROLL_CANDIDATOS_POR_TRECHO_ALVO:
+                self.fallback_landscape_searches = getattr(self, "fallback_landscape_searches", 0) + 1
+                print(
+                    f"↪ Pexels fallback landscape: query=\"{query}\" "
+                    f"candidatos_portrait={quantidade_portrait}"
                 )
-                if query in PEXELS_QUERIES_FALLBACK_GENERICAS:
-                    rejeitados_genericos += 1
-                    continue  # cena genérica sugeriria falsamente o fato narrado
-                if score < BROLL_SCORE_MINIMO:
-                    rejeitados_abaixo_limiar += 1
-                    continue
-                candidatos_pontuados.append((score, video, arquivo, video_id, query, indice_query))
-                validos_desta_query += 1
+                landscape = self._buscar_cacheado(query, PEXELS_ORIENTACAO_FALLBACK)
+                ids_vistos = set()
+                resultados_unidos = []
+                for video in resultados + landscape:
+                    video_id = video.get("id")
+                    if video_id is not None and str(video_id) in ids_vistos:
+                        continue
+                    if video_id is not None:
+                        ids_vistos.add(str(video_id))
+                    resultados_unidos.append(video)
+                resultados = resultados_unidos
+
+            candidatos_da_query, rejeitados = avaliar_resultados(resultados)
+            rejeitados_genericos += rejeitados["genericos"]
+            rejeitados_abaixo_limiar += rejeitados["abaixo_limiar"]
+            candidatos_pontuados.extend(candidatos_da_query)
+            rejeitados_duracao = rejeitados["duracao"]
+            rejeitados_ja_descartado = rejeitados["ja_descartado"]
+            rejeitados_sem_arquivo_utilizavel = rejeitados["sem_arquivo"]
+            validos_desta_query = len(candidatos_da_query)
 
             print(
                 "   🔍 Processamento: "

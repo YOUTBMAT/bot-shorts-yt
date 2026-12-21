@@ -49,28 +49,39 @@ class RegistroTest(unittest.TestCase):
         client.models.generate_content.side_effect = [_resp("lixo"), _resp(JSON_OK)]
         with mock.patch.object(ss.genai, "Client", return_value=client):
             self.assertEqual(ss.gerar_roteiro_gemini(), ("Titulo bom palavra", ROTEIRO_OK))
-        self.assertEqual(ss.ultimas_tentativas(), [
-            {"modelo": "m1", "tentativa": 1, "motivo": "formato"},
-            {"modelo": "m1", "tentativa": 2, "motivo": "ok"},
-        ])
+        tentativas = ss.ultimas_tentativas()
+        self.assertEqual(
+            [(t["modelo"], t["tentativa"], t["motivo"]) for t in tentativas],
+            [("m1", 1, "formato"), ("m1", 2, "ok")],
+        )
+        self.assertTrue(all(isinstance(t["duracao_s"], float) for t in tentativas))
 
 
 class ResumoTest(unittest.TestCase):
     def test_resumo_e_tabela(self):
-        tent = [{"modelo": "m", "tentativa": 1, "motivo": "duracao"},
-                {"modelo": "m", "tentativa": 2, "motivo": "ok"}]
+        tent = [
+            {"modelo": "m", "tentativa": 1, "motivo": "duracao", "duracao_s": 1.25},
+            {"modelo": "m", "tentativa": 2, "motivo": "ok", "duracao_s": 2.5},
+        ]
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         passo = os.path.join(d.name, "step.md")
         with mock.patch.object(bot_main, "ultimas_tentativas", return_value=tent), \
              mock.patch.object(bot_main, "RUN_SUMMARY_PATH", os.path.join(d.name, "r.json")), \
              mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": passo}):
-            resumo = bot_main._gravar_resumo("sucesso", True, 1.0)
+            resumo = bot_main._gravar_resumo(
+                "sucesso", True, 1.0, pexels_fallback_landscape_buscas=2
+            )
         self.assertEqual(resumo["tentativas_roteiro"], tent)
+        self.assertEqual(resumo["pexels_fallback_landscape_buscas"], 2)
         with open(os.path.join(d.name, "r.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["tentativas_roteiro"], tent)
+            salvo = json.load(f)
+            self.assertEqual(salvo["tentativas_roteiro"], tent)
+            self.assertEqual(salvo["pexels_fallback_landscape_buscas"], 2)
         with open(passo, encoding="utf-8") as f:
-            self.assertIn("| duracao | 1 |", f.read())
+            conteudo = f.read()
+            self.assertIn("| duracao | 1 |", conteudo)
+            self.assertIn("Buscas Pexels com fallback landscape: 2", conteudo)
 
 
 if __name__ == "__main__":
