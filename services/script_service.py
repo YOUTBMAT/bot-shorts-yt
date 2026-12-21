@@ -12,7 +12,7 @@ from models.media import escrever_json_atomico
 from services import editorial
 
 
-DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+DEFAULT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
 MAX_RETRIES = 3  # tentativas por modelo
 TEMAS_ROTEIRO = [
     "Mistérios do Oceano",

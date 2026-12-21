@@ -152,7 +152,10 @@ class ValidacaoTest(unittest.TestCase):
 
     def test_modelos_padrao_e_env(self):
         with mock.patch.dict(os.environ, {"GEMINI_MODELS": ""}):
-            self.assertEqual(ss._modelos(), ss.DEFAULT_MODELS)
+            self.assertEqual(
+                ss._modelos(),
+                ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"],
+            )
         with mock.patch.dict(os.environ, {"GEMINI_MODELS": " a , b ,"}):
             self.assertEqual(ss._modelos(), ["a", "b"])
 
