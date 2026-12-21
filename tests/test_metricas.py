@@ -62,6 +62,17 @@ class MetricasTest(unittest.TestCase):
             dados = metricas.acumular(dados, metricas.registro_de_resumo(resumo()), maximo=3)
         self.assertEqual(len(dados["execucoes"]), 3)
 
+    def test_acumular_preserva_estatisticas_youtube(self):
+        estatisticas = [{"video_id": "abc", "views": 10}]
+
+        dados = metricas.acumular(
+            {"estatisticas_youtube": estatisticas, "outra_secao": {"x": 1}},
+            metricas.registro_de_resumo(resumo()),
+        )
+
+        self.assertEqual(dados["estatisticas_youtube"], estatisticas)
+        self.assertEqual(dados["outra_secao"], {"x": 1})
+
     def test_agregados(self):
         dados = None
         for r in (resumo(fallback_midia=False), resumo(fallback_midia=True), resumo("falha", falha="R")):

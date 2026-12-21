@@ -79,9 +79,26 @@ def registro_de_resumo(resumo: Dict[str, Any], quando: Optional[datetime] = None
 
 def acumular(dados: Optional[Dict[str, Any]], registro: Dict[str, Any], maximo: int = MAX_EXECUCOES) -> Dict[str, Any]:
     """Devolve novo estado com o registro anexado, mantendo só as últimas `maximo` execuções."""
-    execucoes = list((dados or {}).get("execucoes", []))
+    resultado = dict(dados or {})
+    execucoes = list(resultado.get("execucoes", []))
     execucoes.append(registro)
-    return {"versao": METRICAS_VERSAO, "execucoes": execucoes[-maximo:]}
+    resultado.update({"versao": METRICAS_VERSAO, "execucoes": execucoes[-maximo:]})
+    return resultado
+
+
+def acumular_estatisticas_youtube(
+    dados: Optional[Dict[str, Any]], registros: List[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Acrescenta snapshots do YouTube sem descartar outras seções de métricas."""
+    resultado = dict(dados or {})
+    estatisticas = resultado.get("estatisticas_youtube", [])
+    if not isinstance(estatisticas, list):
+        raise ValueError("A seção estatisticas_youtube de metricas.json precisa ser uma lista.")
+    resultado.update({
+        "versao": METRICAS_VERSAO,
+        "estatisticas_youtube": [*estatisticas, *registros],
+    })
+    return resultado
 
 
 def agregados(dados: Optional[Dict[str, Any]], ultimas: int = ULTIMAS_PADRAO) -> Dict[str, Any]:
@@ -116,3 +133,13 @@ def registrar_execucao(resumo: Dict[str, Any], caminho: str = METRICAS_PATH) -> 
     """Lê, acumula e grava metricas.json de forma atômica. Levanta em erro de I/O ou arquivo inválido."""
     dados, _ = ler_json_versionado(caminho, "Métricas", METRICAS_VERSAO)
     escrever_json_atomico(caminho, acumular(dados, registro_de_resumo(resumo)))
+
+
+def registrar_estatisticas_youtube(
+    registros: List[Dict[str, Any]], caminho: str = METRICAS_PATH
+) -> None:
+    """Acumula snapshots públicos do YouTube em metricas.json."""
+    if not registros:
+        return
+    dados, _ = ler_json_versionado(caminho, "Métricas", METRICAS_VERSAO)
+    escrever_json_atomico(caminho, acumular_estatisticas_youtube(dados, registros))

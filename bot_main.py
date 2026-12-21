@@ -19,6 +19,7 @@ from services.preflight_service import verificar_preflight
 from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini, ultimas_tentativas
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
+from services.youtube_statistics import ESTADO_PUBLICACAO_PATH, coletar_estatisticas_publicas
 from services.youtube_service import (
     criar_plano_publicacao,
     fazer_upload_youtube,
@@ -172,6 +173,20 @@ def _registrar_metricas(resumo: Dict[str, Any]) -> None:
         registrar_execucao(resumo, os.path.join(os.path.dirname(RUN_SUMMARY_PATH), METRICAS_PATH))
     except Exception as err:
         print(f"⚠️ Não foi possível gravar as métricas ({redigir(err)}).")
+
+
+def _coletar_estatisticas_youtube(dry_run: bool) -> None:
+    """Coleta estatísticas após execução real; falhas nunca interrompem o pipeline."""
+    if dry_run:
+        return
+    diretorio = os.path.dirname(RUN_SUMMARY_PATH)
+    try:
+        coletar_estatisticas_publicas(
+            os.path.join(diretorio, ESTADO_PUBLICACAO_PATH),
+            os.path.join(diretorio, METRICAS_PATH),
+        )
+    except Exception as err:
+        print(f"⚠️ Não foi possível coletar estatísticas do YouTube ({type(err).__name__}); publicação continua.")
 
 
 def _resumo_qa(caminho_video: str, aprovado: bool) -> Dict[str, Any]:
@@ -385,6 +400,7 @@ def main(dry_run: Optional[bool] = None) -> None:
             pexels_fallback_landscape_buscas=pexels_fallback_landscape_buscas,
         )
         _registrar_metricas(resumo)
+        _coletar_estatisticas_youtube(dry_run)
         if not dry_run:
             notificar_resultado(resumo, titulo, video_id)
         if os.path.exists(NARRACAO_PATH):

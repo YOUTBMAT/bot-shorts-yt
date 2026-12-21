@@ -28,6 +28,7 @@ Mínimas:
 - `YOUTUBE_TOKEN_JSON`: JSON de autorização OAuth (com `refresh_token`).
 
 Opcionais:
+- `YOUTUBE_API_KEY`: coleta estatísticas públicas dos vídeos já registrados em `estado_publicacao.json`, sem OAuth. Sem a chave, a coleta é ignorada e a publicação segue normalmente.
 - `PEXELS_API_KEY`: ativa o B-roll do Pexels. Sem ela, usa só mídia local/`fundo.mp4`.
 - `GEMINI_MODELS`: lista de modelos separados por vírgula, em ordem de tentativa. Padrão: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` (`DEFAULT_MODELS` em `services/script_service.py`); uma lista definida no ambiente substitui essa ordem.
 - `TTS_VOICE`: voz do Edge TTS. Padrão `pt-BR-AntonioNeural`.
@@ -41,7 +42,7 @@ Opcionais:
 O arquivo `.env.example` é um modelo de referência, não é carregado automaticamente pelo código. Configure as variáveis no ambiente do processo ou nos secrets/variables do GitHub Actions; nunca preencha nem versione credenciais.
 No Windows, se o banco IANA de fusos não estiver instalado, o bot registra um aviso e usa UTC-03:00 para `America/Sao_Paulo`; Linux/Actions usa `zoneinfo`.
 
-No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY` e, opcionalmente, `SHORTS_WEBHOOK_URL`).
+No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY` e, opcionalmente, `YOUTUBE_API_KEY` e `SHORTS_WEBHOOK_URL`).
 Opcionalmente, configure as variables `SHORTS_PUBLISH_TIME` e `SHORTS_PUBLISH_MIN_LEAD_HOURS` para personalizar o horário e a antecedência usados pelo cron.
 
 ## Gerar o token OAuth
