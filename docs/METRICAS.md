@@ -7,6 +7,8 @@ Por execução: data (UTC), resultado (`sucesso`, `falha`, `dry-run`), `dry_run`
 
 `fallback_midia` é `true` se alguma mídia usada veio da fonte local (`fundo.mp4` ou biblioteca) em vez do Pexels. É `null` quando não dá para saber (falha antes do render).
 
+Após execuções reais, o coletor usa `YOUTUBE_API_KEY` para consultar `videos.list` em lotes de até 50 IDs. Os snapshots ficam na seção `estatisticas_youtube`, com data UTC, views, likes, comentários e `privacyStatus` quando disponível. IDs ausentes na resposta são registrados como `indisponivel`; falhas de rede/API não interrompem a publicação. A coleta não usa OAuth nem é executada em `--dry-run`.
+
 ## Agregados
 `services.metricas.agregados(dados, ultimas=14)` considera as últimas N execuções reais (dry-run fica de fora):
 - taxa de sucesso geral e por etapa (etapas ok / etapas tentadas);
@@ -24,4 +26,4 @@ O workflow persiste `metricas.json` no passo "Persistir estado de publicação",
 - Fallback de mídia: acompanhar; meta a definir depois de ter dados.
 
 ## O que não dá para medir aqui
-Retenção, visualizações e engajamento exigem a YouTube Analytics API (outro escopo OAuth e outro fluxo). Fora de escopo por enquanto.
+Retenção (por exemplo, duração média e percentual assistido) exige a YouTube Analytics API, outro escopo OAuth e outro fluxo; continua fora de escopo.

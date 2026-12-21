@@ -39,6 +39,7 @@ class BotMainTest(unittest.TestCase):
                 return_value={"modo": "public", "publish_at": None, "body": {"status": {"privacyStatus": "public"}}},
             ),
             "registrar_execucao": mock.patch.object(bot_main, "registrar_execucao"),
+            "coletar_estatisticas_publicas": mock.patch.object(bot_main, "coletar_estatisticas_publicas"),
             "notificar_resultado": mock.patch.object(bot_main, "notificar_resultado"),
             "run_summary_path": mock.patch.object(
                 bot_main, "RUN_SUMMARY_PATH", os.path.join(self.tmp.name, "run_summary.json")
@@ -109,6 +110,15 @@ class BotMainTest(unittest.TestCase):
         self._run(dry_run=True)
         self.m["registrar_historico"].assert_not_called()
         self.m["notificar_resultado"].assert_not_called()
+        self.m["coletar_estatisticas_publicas"].assert_not_called()
+
+    def test_falha_na_coleta_nao_interrompe_publicacao(self):
+        self.m["coletar_estatisticas_publicas"].side_effect = OSError("rede indisponível")
+
+        self._run(dry_run=False)
+
+        self.assertIn("Não foi possível coletar estatísticas do YouTube", self.out)
+        self.m["notificar_resultado"].assert_called_once()
 
     def test_resumo_qa_usa_intervalos_e_erros_sem_caminhos_de_clipe(self):
         caminho_video = os.path.join(self.tmp.name, "video.mp4")

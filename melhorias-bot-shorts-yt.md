@@ -404,7 +404,7 @@ Hoje `metricas.json` guarda métricas **da execução** (docs/METRICAS.md propõ
 
 | ID | Melhoria | Detalhe | Origem | Esf. | Imp. | Dep. |
 |---|---|---|---|---|---|---|
-| K1 [—] | **Coletor de estatísticas públicas** | Um job diário/semanal lê os `video_id` de `estado_publicacao.json` e chama `videos.list?part=statistics` (até 50 IDs por chamada, 1 unidade de cota; funciona só com **chave de API**, sem OAuth) para views/likes/comentários em D+1, D+3, D+7. Snippet no apêndice B5. | szsupun (dados do canal) | M | A | Não |
+| K1 [✓] | **Coletor de estatísticas públicas** | O workflow diário lê IDs únicos de `estado_publicacao.json` e chama `videos.list?part=statistics,status` em lotes de até 50 (chave de API, sem OAuth). `metricas.json` guarda snapshots UTC de views/likes/comentários e privacidade, ou `indisponivel` quando um ID não volta. | szsupun (dados do canal) | M | A | Não |
 | K2 [—] | **Retenção via YouTube Analytics API** | `averageViewDuration` e `averageViewPercentage` exigem Analytics API com OAuth (escopo `yt-analytics.readonly`) — escopo extra, decisão sua. Sem isso, use K1 como aproximação. | ideia nova | M | A | Não |
 | K3 [—] | **Experimento por vídeo** | Em `metricas.json`, registrar por vídeo: `formato`, `tipo_de_hook`, `voz`, `estilo_legenda`, `musica_mood`, `duração`, `série`. Depois comparar médias por categoria (mínimo ~10 vídeos por grupo). | ideia nova | M | A | Não |
 | K4 [—] | **Dashboard estático** | Página HTML única (gráficos via CDN) publicada em GitHub Pages lendo `metricas.json`/estatísticas. Sem servidor e sem dependência Python — alternativa à Web UI do SaarD00/MoneyPrinter, que fazem pouco sentido num bot que roda no Actions. | SaarD00/MoneyPrinter (UI) | M | M | Não |
