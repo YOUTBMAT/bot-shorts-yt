@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+from urllib.parse import parse_qs, urlsplit
 from unittest import mock
 
 from tests._helpers import media_service  # noqa: E402
@@ -188,6 +189,23 @@ class TestPexelsBusca(unittest.TestCase):
         with self._mock_urlopen_sucesso({"videos": [{"id": 1}, {"id": 2}]}):
             resultado = self.provider._buscar("saturn rings")
         self.assertEqual(len(resultado), 2)
+
+    def test_busca_envia_orientation_portrait(self):
+        capturado = {}
+
+        def fake_urlopen(requisicao, timeout=None):
+            capturado["params"] = parse_qs(urlsplit(requisicao.full_url).query)
+            resposta = mock.MagicMock()
+            resposta.read.return_value = b'{"videos":[]}'
+            resposta.__enter__.return_value = resposta
+            return resposta
+
+        with mock.patch(
+            "services.media.pexels_api.urllib.request.urlopen", side_effect=fake_urlopen
+        ):
+            self.provider._buscar("saturn rings")
+
+        self.assertEqual(capturado["params"]["orientation"], ["portrait"])
 
     def _mock_http_error(self, codigo: int, corpo: bytes = b'{"error":"x"}'):
         erro = urllib.error.HTTPError(
@@ -389,6 +407,7 @@ class TestBuscarComFallbackDeQueries(unittest.TestCase):
         self.provider._rejeitados_nesta_execucao = set()
         self.provider._cache_busca_execucao = {}
         self.provider._downloads_nesta_execucao = 0
+        self.provider.fallback_landscape_searches = 0
 
     def _video(self, video_id, duration=12, width=1920, height=1080):
         return {
@@ -402,8 +421,8 @@ class TestBuscarComFallbackDeQueries(unittest.TestCase):
     def test_cascata_pula_para_proxima_query_quando_a_primeira_nao_acha_nada(self):
         chamadas = []
 
-        def fake_buscar(query):
-            chamadas.append(query)
+        def fake_buscar(query, orientation):
+            chamadas.append((query, orientation))
             if query == "saturn rings":
                 return []  # 1ª query sem resultados
             return [self._video(1)]  # 2ª query funciona
@@ -415,14 +434,22 @@ class TestBuscarComFallbackDeQueries(unittest.TestCase):
                 ["saturn rings", "saturn planet"], duracao_alvo=6.0, ids_evitar=set()
             )
 
-        self.assertEqual(chamadas, ["saturn rings", "saturn planet"])
+        self.assertEqual(
+            chamadas,
+            [
+                ("saturn rings", "portrait"),
+                ("saturn rings", "landscape"),
+                ("saturn planet", "portrait"),
+                ("saturn planet", "landscape"),
+            ],
+        )
         self.assertEqual(len(itens), 1)
 
     def test_mesma_query_repetida_entre_chamadas_nao_dispara_2a_requisicao(self):
-        contagem = {"n": 0}
+        chamadas = []
 
-        def fake_buscar(query):
-            contagem["n"] += 1
+        def fake_buscar(query, orientation):
+            chamadas.append((query, orientation))
             return [self._video(1)]
 
         with mock.patch.object(self.provider, "_buscar", side_effect=fake_buscar), mock.patch.object(
@@ -432,13 +459,69 @@ class TestBuscarComFallbackDeQueries(unittest.TestCase):
             # 2ª "cena" gera a MESMA query — não deve chamar a API de novo.
             self.provider._buscar_com_fallback_de_queries(["saturn rings"], duracao_alvo=6.0, ids_evitar=set())
 
-        self.assertEqual(contagem["n"], 1)
+        self.assertEqual(
+            chamadas, [("saturn rings", "portrait"), ("saturn rings", "landscape")]
+        )
+
+    def test_nao_consulta_landscape_quando_portrait_ja_tem_tres_candidatos(self):
+        chamadas = []
+
+        def fake_buscar(query, orientation):
+            chamadas.append((query, orientation))
+            return [self._video(video_id) for video_id in (1, 2, 3)]
+
+        with mock.patch.object(self.provider, "_buscar", side_effect=fake_buscar), mock.patch.object(
+            self.provider, "_baixar_arquivo", return_value=True
+        ), mock.patch.object(self.provider, "_salvar_metadata"):
+            self.provider._buscar_com_fallback_de_queries(["q1"], 6.0, set())
+
+        self.assertEqual(chamadas, [("q1", "portrait")])
+        self.assertEqual(self.provider.fallback_landscape_searches, 0)
+
+    def test_fallback_landscape_une_e_deduplica_preservando_portrait(self):
+        chamadas = []
+
+        def fake_buscar(query, orientation):
+            chamadas.append((query, orientation))
+            if orientation == "portrait":
+                return [self._video(1), self._video(2)]
+            return [self._video(1), self._video(3)]
+
+        with mock.patch.object(self.provider, "_buscar", side_effect=fake_buscar), mock.patch.object(
+            self.provider, "_baixar_arquivo", return_value=True
+        ), mock.patch.object(self.provider, "_salvar_metadata"), mock.patch(
+            "builtins.print"
+        ) as mock_print:
+            itens = self.provider._buscar_com_fallback_de_queries(["q1"], 6.0, set())
+
+        self.assertEqual(chamadas, [("q1", "portrait"), ("q1", "landscape")])
+        self.assertEqual(self.provider.fallback_landscape_searches, 1)
+        self.assertEqual(len(itens), 2)
+        self.assertEqual([os.path.basename(item.caminho) for item in itens], ["1.mp4", "2.mp4"])
+        saida = "\n".join(" ".join(map(str, call.args)) for call in mock_print.call_args_list)
+        self.assertIn("candidatos_examinados=3", saida)
+
+    def test_cache_de_busca_separa_orientacoes(self):
+        with mock.patch.object(self.provider, "_buscar", return_value=[]) as buscar:
+            self.provider._buscar_cacheado("q1", "portrait")
+            self.provider._buscar_cacheado("q1", "portrait")
+            self.provider._buscar_cacheado("q1", "landscape")
+            self.provider._buscar_cacheado("q1", "landscape")
+
+        self.assertEqual(
+            buscar.call_args_list,
+            [mock.call("q1", "portrait"), mock.call("q1", "landscape")],
+        )
+        self.assertEqual(
+            set(self.provider._cache_busca_execucao),
+            {("q1", "portrait"), ("q1", "landscape")},
+        )
 
     def test_para_de_buscar_queries_apos_achar_candidatos_suficientes(self):
         chamadas = []
 
-        def fake_buscar(query):
-            chamadas.append(query)
+        def fake_buscar(query, orientation):
+            chamadas.append((query, orientation))
             # cada query já devolve BROLL_CANDIDATOS_POR_TRECHO_ALVO vídeos distintos
             return [self._video(v) for v in range(100, 100 + media_service.BROLL_CANDIDATOS_POR_TRECHO_ALVO)]
 
@@ -451,7 +534,7 @@ class TestBuscarComFallbackDeQueries(unittest.TestCase):
 
         # a 1ª query já rendeu candidatos suficientes — não deveria ter
         # gastado busca nenhuma das outras 3.
-        self.assertEqual(chamadas, ["q1"])
+        self.assertEqual(chamadas, [("q1", "portrait")])
 
     def test_respeita_teto_de_downloads_da_execucao(self):
         self.provider._downloads_nesta_execucao = media_service.PEXELS_MAX_DOWNLOADS  # já no teto
@@ -477,7 +560,7 @@ class TestBuscarComFallbackDeQueries(unittest.TestCase):
         self.assertEqual(len(itens), media_service.PEXELS_MAX_DOWNLOADS_POR_TRECHO)
 
     def test_resultados_voltam_ordenados_por_score_decrescente(self):
-        def fake_buscar(query):
+        def fake_buscar(query, orientation):
             return [
                 self._video(1, width=1280),  # qualidade pior
                 self._video(2, width=1920),  # qualidade melhor -> deve vir primeiro

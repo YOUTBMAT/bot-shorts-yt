@@ -69,12 +69,19 @@ class ResumoTest(unittest.TestCase):
         with mock.patch.object(bot_main, "ultimas_tentativas", return_value=tent), \
              mock.patch.object(bot_main, "RUN_SUMMARY_PATH", os.path.join(d.name, "r.json")), \
              mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": passo}):
-            resumo = bot_main._gravar_resumo("sucesso", True, 1.0)
+            resumo = bot_main._gravar_resumo(
+                "sucesso", True, 1.0, pexels_fallback_landscape_buscas=2
+            )
         self.assertEqual(resumo["tentativas_roteiro"], tent)
+        self.assertEqual(resumo["pexels_fallback_landscape_buscas"], 2)
         with open(os.path.join(d.name, "r.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["tentativas_roteiro"], tent)
+            salvo = json.load(f)
+            self.assertEqual(salvo["tentativas_roteiro"], tent)
+            self.assertEqual(salvo["pexels_fallback_landscape_buscas"], 2)
         with open(passo, encoding="utf-8") as f:
-            self.assertIn("| duracao | 1 |", f.read())
+            conteudo = f.read()
+            self.assertIn("| duracao | 1 |", conteudo)
+            self.assertIn("Buscas Pexels com fallback landscape: 2", conteudo)
 
 
 if __name__ == "__main__":
