@@ -49,16 +49,20 @@ class RegistroTest(unittest.TestCase):
         client.models.generate_content.side_effect = [_resp("lixo"), _resp(JSON_OK)]
         with mock.patch.object(ss.genai, "Client", return_value=client):
             self.assertEqual(ss.gerar_roteiro_gemini(), ("Titulo bom palavra", ROTEIRO_OK))
-        self.assertEqual(ss.ultimas_tentativas(), [
-            {"modelo": "m1", "tentativa": 1, "motivo": "formato"},
-            {"modelo": "m1", "tentativa": 2, "motivo": "ok"},
-        ])
+        tentativas = ss.ultimas_tentativas()
+        self.assertEqual(
+            [(t["modelo"], t["tentativa"], t["motivo"]) for t in tentativas],
+            [("m1", 1, "formato"), ("m1", 2, "ok")],
+        )
+        self.assertTrue(all(isinstance(t["duracao_s"], float) for t in tentativas))
 
 
 class ResumoTest(unittest.TestCase):
     def test_resumo_e_tabela(self):
-        tent = [{"modelo": "m", "tentativa": 1, "motivo": "duracao"},
-                {"modelo": "m", "tentativa": 2, "motivo": "ok"}]
+        tent = [
+            {"modelo": "m", "tentativa": 1, "motivo": "duracao", "duracao_s": 1.25},
+            {"modelo": "m", "tentativa": 2, "motivo": "ok", "duracao_s": 2.5},
+        ]
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         passo = os.path.join(d.name, "step.md")

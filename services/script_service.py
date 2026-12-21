@@ -311,16 +311,27 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
     ultimo_erro: Optional[Exception] = None
     for modelo in _modelos():
         for tentativa in range(1, MAX_RETRIES + 1):
+            inicio_tentativa = time.perf_counter()
             try:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
                 titulo, roteiro, alegacoes = _gerar_com_modelo(client, modelo, prompt, historico)
-                _tentativas.append({"modelo": modelo, "tentativa": tentativa, "motivo": "ok"})
+                _tentativas.append({
+                    "modelo": modelo,
+                    "tentativa": tentativa,
+                    "motivo": "ok",
+                    "duracao_s": round(time.perf_counter() - inicio_tentativa, 2),
+                })
                 print(f"Sucesso utilizando '{modelo}'!")
                 _gravar_meta(titulo, roteiro, alegacoes)
                 return titulo, roteiro
             except Exception as err:
                 ultimo_erro = err
-                _tentativas.append({"modelo": modelo, "tentativa": tentativa, "motivo": _motivo_curto(err)})
+                _tentativas.append({
+                    "modelo": modelo,
+                    "tentativa": tentativa,
+                    "motivo": _motivo_curto(err),
+                    "duracao_s": round(time.perf_counter() - inicio_tentativa, 2),
+                })
                 print(f"Falha com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES}): {err}")
                 tipo = _classificar_erro(err)
                 if tipo == "permanente":
