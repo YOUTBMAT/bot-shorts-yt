@@ -503,6 +503,39 @@
         ]
       },
       "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/50930312218"
+    },
+    {
+      "data": "2026-12-22T22:54:17+00:00",
+      "resultado": "sucesso",
+      "dry_run": false,
+      "etapa_falha": null,
+      "categoria": null,
+      "duracao_total_s": 514.89,
+      "duracoes_s": {
+        "🧠 Gemini": 240.28,
+        "🎙 Narração (TTS)": 11.2,
+        "🎬 Render": 247.69,
+        "🚀 Upload": 1.66
+      },
+      "etapas_ok": [
+        "🧠 Gemini",
+        "🎙 Narração (TTS)",
+        "🎬 Render",
+        "🚀 Upload"
+      ],
+      "fallback_midia": false,
+      "qa": {
+        "resultado": "aprovado",
+        "erros": [],
+        "intervalos_pretos": [
+          {
+            "inicio_s": 0.0,
+            "fim_s": 0.12,
+            "duracao_s": 0.12
+          }
+        ]
+      },
+      "gh_run_url": "https://github.com/YOUTBMAT/bot-shorts-yt/actions/runs/51189069080"
     }
   ],
   "estatisticas_youtube": [
@@ -674,6 +707,184 @@
     {
       "video_id": "5yvqViS9S1M",
       "data": "2026-12-22T00:16:33Z",
+      "status": "indisponivel"
+    },
+    {
+      "video_id": "bGj7_B5TzaU",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 2,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "g44sU4Lr9eM",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 3,
+      "likes": 1,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "M7QG89lLo5A",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 3,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "YuI8i2kW7YY",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 6,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "JJqLRxKzWuI",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 1,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "DBwbZI-p1-M",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 5,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "XXW5VnpBhJw",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 8,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "_E-SCgF3LYI",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 3,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "443Dm2LmjnA",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 11,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "TxQbuqS8jwc",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 103,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "ly8TuOCTXvI",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 1192,
+      "likes": 20,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "5qmlOTplJog",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 1185,
+      "likes": 19,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "ETcWcZcZ9v4",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 261,
+      "likes": 3,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "SQjx8d30Rx0",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 0,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "EhE-u73QfiU",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 36,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "orWLkE4gVEo",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 1018,
+      "likes": 4,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "RpAri587AhY",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 36,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "lWiYWtPKkoA",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 1182,
+      "likes": 21,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "uCS23yfGJuU",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 312,
+      "likes": 4,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "WZ9_2fObs1k",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 112,
+      "likes": 1,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "KZ2Ye7MQlLM",
+      "data": "2026-12-22T22:54:17Z",
+      "views": 4,
+      "likes": 0,
+      "comentarios": 0,
+      "privacyStatus": "public"
+    },
+    {
+      "video_id": "5yvqViS9S1M",
+      "data": "2026-12-22T22:54:17Z",
+      "status": "indisponivel"
+    },
+    {
+      "video_id": "sfIoYEh2diE",
+      "data": "2026-12-22T22:54:17Z",
       "status": "indisponivel"
     }
   ]

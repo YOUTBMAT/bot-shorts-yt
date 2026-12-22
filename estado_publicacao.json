@@ -734,6 +734,45 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "3213aca3890a81d37e7e79e9a8797996edd81e35e65efbe5aa15ab1e1e6deb87": {
+      "status": "AGENDADO",
+      "video_id": "sfIoYEh2diE",
+      "publish_at": "2026-12-24T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "7281355",
+          "url": "https://www.pexels.com/video/video-of-a-baby-s-feet-7281355/",
+          "autor": "Sarah  Chai",
+          "autor_url": "https://www.pexels.com/@sarah-chai",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7280839",
+          "url": "https://www.pexels.com/video/a-cute-little-baby-wearing-mittens-7280839/",
+          "autor": "Sarah  Chai",
+          "autor_url": "https://www.pexels.com/@sarah-chai",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "7267509",
+          "url": "https://www.pexels.com/video/close-up-shot-of-a-baby-lying-on-a-chair-7267509/",
+          "autor": "Sarah  Chai",
+          "autor_url": "https://www.pexels.com/@sarah-chai",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "3677021",
+          "url": "https://www.pexels.com/video/a-little-girl-is-busy-playing-with-wooden-toys-over-a-table-3677021/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
