@@ -34,9 +34,54 @@ RETRY_BACKOFF_JITTER = 0.5
 GEMINI_503_RETRY_DELAY = 5.0
 GEMINI_503_MAX_ATTEMPTS = 2
 GEMINI_SDK_MAX_ATTEMPTS = 1
+SCENE_QUERIES_ENV_VAR = "SHORTS_SCENE_QUERIES"
+SCENE_QUERY_COUNT = 2
 _RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HISTORICO_PATH = os.path.join(_RAIZ, "historico_roteiros.json")
 META_PATH = os.path.join(_RAIZ, "roteiro_meta.json")
+_ultimas_cenas: list[dict] = []
+
+SCENE_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "titulo": {"type": "STRING"},
+        "cenas": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "narracao": {"type": "STRING"},
+                    "consultas_visuais_en": {
+                        "type": "ARRAY",
+                        "minItems": SCENE_QUERY_COUNT,
+                        "maxItems": SCENE_QUERY_COUNT,
+                        "items": {"type": "STRING", "minLength": 1, "maxLength": 120},
+                    },
+                },
+                "required": ["narracao"],
+            },
+        },
+        "alegacoes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "texto": {"type": "STRING"},
+                    "fonte": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "nome": {"type": "STRING"},
+                            "url": {"type": "STRING"},
+                        },
+                        "required": ["nome", "url"],
+                    },
+                },
+                "required": ["texto", "fonte"],
+            },
+        },
+    },
+    "required": ["titulo", "cenas", "alegacoes"],
+}
 
 
 def _temas_recentes(historico: list) -> list[str]:
@@ -102,6 +147,49 @@ Exemplo de formato (não copie o conteúdo, apenas o formato):
 """.strip()
 
 
+def _montar_prompt_roteiro_por_cena(historico: Optional[list] = None) -> str:
+    """Monta o roteiro estruturado por cenas sem alterar o caminho legado."""
+    tema = random.choice(TEMAS_ROTEIRO)
+    temas_recentes = _temas_recentes(historico or [])
+    lista_temas = "\n".join(f"- {item}" for item in temas_recentes) or "- Nenhum tema recente registrado."
+    return f"""
+Você é um roteirista profissional especializado em vídeos virais para YouTube
+Shorts. Gere UMA curiosidade fascinante e verdadeira sobre "{tema}", com
+narração em português brasileiro entre {ROTEIRO_MIN_PALAVRAS} e
+{ROTEIRO_MAX_PALAVRAS} palavras no total. Evite estes temas recentes:
+{lista_temas}
+
+Regras:
+- Comece com um gancho forte, sem cumprimento nem pedido de inscrição.
+- Use frases curtas e naturais; mantenha continuidade entre as cenas.
+- Use apenas fatos verificáveis. Liste em "alegacoes" toda afirmação numérica,
+  histórica ou científica, cada uma com "texto" e "fonte": {{"nome": "...",
+  "url": "https://..."}}. Não invente fontes.
+- Divida a narração em cenas em ordem. Cada cena deve ter "narracao" e
+  exatamente {SCENE_QUERY_COUNT} "consultas_visuais_en": buscas curtas, concretas
+  e naturais em inglês que representem visualmente aquela cena.
+- Responda somente JSON válido com "titulo", "cenas" e "alegacoes".
+""".strip()
+
+
+def consultas_visuais_por_cena_ativas() -> bool:
+    """Retorna se o modo opt-in de consultas visuais por cena está ativo."""
+    return os.environ.get(SCENE_QUERIES_ENV_VAR, "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def ultimas_cenas() -> list[dict]:
+    """Devolve uma cópia das cenas da última geração aceita."""
+    return [
+        {
+            "narracao": cena["narracao"],
+            "consultas_visuais_en": list(cena["consultas_visuais_en"]),
+        }
+        for cena in _ultimas_cenas
+    ]
+
+
 def _extrair_json(texto: str) -> Optional[dict]:
     """Tenta interpretar `texto` como JSON, mesmo com texto extra ao redor.
 
@@ -151,6 +239,51 @@ def _validar_roteiro(dados: dict) -> Tuple[str, str]:
         raise ValueError(f"Roteiro fora do tamanho esperado ({num_palavras} palavras).")
 
     return titulo, roteiro
+
+
+def _normalizar_consultas_visuais(bruto: object) -> list[str]:
+    """Aceita só duas consultas EN não vazias; conteúdo inválido vira fallback."""
+    if not isinstance(bruto, list) or len(bruto) != SCENE_QUERY_COUNT:
+        return []
+    consultas = []
+    for consulta in bruto:
+        if not isinstance(consulta, str):
+            return []
+        consulta = " ".join(consulta.split())
+        if not consulta or len(consulta) > 120 or any(ord(char) < 32 for char in consulta):
+            return []
+        consultas.append(consulta)
+    return consultas
+
+
+def _validar_roteiro_por_cena(dados: dict) -> Tuple[str, str, list[dict]]:
+    """Valida estrutura essencial e normaliza queries independentemente por cena."""
+    titulo_bruto = dados.get("titulo")
+    cenas_brutas = dados.get("cenas")
+    if not isinstance(titulo_bruto, str) or not titulo_bruto.strip():
+        raise ValueError("JSON não contém um título válido.")
+    if not isinstance(cenas_brutas, list) or not cenas_brutas:
+        raise ValueError("JSON não contém cenas.")
+
+    cenas = []
+    for indice, cena in enumerate(cenas_brutas):
+        if not isinstance(cena, dict):
+            raise ValueError(f"Cena {indice} malformada.")
+        narracao = cena.get("narracao")
+        if not isinstance(narracao, str) or not narracao.strip():
+            raise ValueError(f"Cena {indice} sem narração.")
+        cenas.append({
+            "narracao": narracao.strip(),
+            "consultas_visuais_en": _normalizar_consultas_visuais(
+                cena.get("consultas_visuais_en")
+            ),
+        })
+
+    titulo, roteiro = _validar_roteiro({
+        "titulo": titulo_bruto,
+        "roteiro": " ".join(cena["narracao"] for cena in cenas),
+    })
+    return titulo, roteiro, cenas
 
 
 _tentativas: list = []
@@ -224,11 +357,14 @@ def _mensagem_permanente(modelo: str, err: Exception) -> str:
     return f"Falha permanente com '{modelo}': {dica}. Detalhe: {err}"
 
 
-def _chamar_json(client, modelo: str, prompt: str) -> dict:
+def _chamar_json(client, modelo: str, prompt: str, response_schema: Optional[dict] = None) -> dict:
+    config = {"response_mime_type": "application/json"}
+    if response_schema is not None:
+        config["response_schema"] = response_schema
     resposta = client.models.generate_content(
         model=modelo,
         contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
+        config=types.GenerateContentConfig(**config),
     )
     if not resposta or not resposta.text:
         raise ValueError("Resposta vazia do modelo.")
@@ -274,20 +410,45 @@ def _checar_editorial(client, modelo: str, titulo: str, roteiro: str, bruto, his
     return alegacoes
 
 
-def _gerar_com_modelo(client, modelo: str, prompt: str, historico: Optional[list] = None):
+def _gerar_com_modelo(
+    client,
+    modelo: str,
+    prompt: str,
+    historico: Optional[list] = None,
+    scene_queries: Optional[bool] = None,
+):
     """Retorna (titulo, roteiro, alegacoes); resposta sem a chave "alegacoes" é rejeitada."""
-    dados = _chamar_json(client, modelo, prompt)
-    titulo, roteiro = _validar_roteiro(dados)
+    global _ultimas_cenas
+    scene_queries = (
+        consultas_visuais_por_cena_ativas() if scene_queries is None else scene_queries
+    )
+    dados = _chamar_json(
+        client,
+        modelo,
+        prompt,
+        response_schema=SCENE_RESPONSE_SCHEMA if scene_queries else None,
+    )
+    cenas: list[dict] = []
+    if scene_queries:
+        titulo, roteiro, cenas = _validar_roteiro_por_cena(dados)
+    else:
+        titulo, roteiro = _validar_roteiro(dados)
     if "alegacoes" not in dados:
         raise ValueError("JSON não contém a chave 'alegacoes'.")
     alegacoes = _checar_editorial(client, modelo, titulo, roteiro, dados["alegacoes"], historico or [])
+    _ultimas_cenas = cenas
     return titulo, roteiro, alegacoes
 
 
-def _gravar_meta(titulo: str, roteiro: str, alegacoes: list) -> None:
+def _gravar_meta(
+    titulo: str, roteiro: str, alegacoes: list, cenas: Optional[list[dict]] = None
+) -> None:
     """Grava as fontes (artefato ignorado no git); o histórico é gravado só pelo bot_main após o upload."""
     try:
-        escrever_json_atomico(META_PATH, {"titulo": titulo, "roteiro": roteiro, "fontes": alegacoes})
+        meta = {"titulo": titulo, "roteiro": roteiro, "fontes": alegacoes}
+        if cenas is not None:
+            meta["cenas"] = cenas
+        escrever_json_atomico(META_PATH, meta)
     except OSError as err:
         print(f"Aviso: não foi possível gravar as fontes: {err}")
 
@@ -305,7 +466,14 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
         ),
     )
     historico = editorial.carregar_historico(HISTORICO_PATH)
-    prompt = _montar_prompt_roteiro(historico)
+    global _ultimas_cenas
+    scene_queries = consultas_visuais_por_cena_ativas()
+    _ultimas_cenas = []
+    prompt = (
+        _montar_prompt_roteiro_por_cena(historico)
+        if scene_queries
+        else _montar_prompt_roteiro(historico)
+    )
 
     _tentativas.clear()
     ultimo_erro: Optional[Exception] = None
@@ -314,7 +482,9 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
             inicio_tentativa = time.perf_counter()
             try:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
-                titulo, roteiro, alegacoes = _gerar_com_modelo(client, modelo, prompt, historico)
+                titulo, roteiro, alegacoes = _gerar_com_modelo(
+                    client, modelo, prompt, historico, scene_queries=scene_queries
+                )
                 _tentativas.append({
                     "modelo": modelo,
                     "tentativa": tentativa,
@@ -322,7 +492,7 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
                     "duracao_s": round(time.perf_counter() - inicio_tentativa, 2),
                 })
                 print(f"Sucesso utilizando '{modelo}'!")
-                _gravar_meta(titulo, roteiro, alegacoes)
+                _gravar_meta(titulo, roteiro, alegacoes, _ultimas_cenas if scene_queries else None)
                 return titulo, roteiro
             except Exception as err:
                 ultimo_erro = err
