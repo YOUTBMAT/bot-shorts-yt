@@ -5,7 +5,7 @@
 - No GitHub: Actions > "Publicar Shorts Diario" > Run workflow > marque `dry_run`. O vídeo (`video_final.mp4`) vai no artifact `run-summary`.
 
 ## Onde ver o resumo
-- `run_summary.json` (raiz do repo na execução): resultado, etapas, categoria do erro (rede/quota/credencial/render/validacao/conteudo/desconhecido), tentativas, duração. Mensagens passam por redação (strings longas parecidas com token viram `[REDIGIDO]`).
+- `run_summary.json` (raiz do repo na execução): resultado, etapas, categoria do erro (rede/quota/credencial/render/validacao/conteudo/desconhecido), tentativas, duração. A etapa `🎬 Render` inclui `duracoes_subetapas_s` para busca/seleção Pexels, download dos clipes, transcrição Whisper e composição/encode. Mensagens passam por redação (strings longas parecidas com token viram `[REDIGIDO]`).
 - No GitHub: aba da execução > Summary (tabela com resultado, etapa que falhou e causa provável) e o artifact `run-summary` (14 dias).
 - Falhas abrem ou comentam a issue "Falha na publicação diária" (job `alerta`); issue fechada é reaberta.
 

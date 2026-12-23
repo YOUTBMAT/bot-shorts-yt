@@ -120,6 +120,15 @@ class PipelineE2ETest(unittest.TestCase):
             resumo = json.load(f)
         self.assertEqual(resumo.get("resultado"), "dry-run")
         self.assertTrue(resumo.get("dry_run"))
+        etapa_render = next(e for e in resumo["etapas"] if e["etapa"] == "🎬 Render")
+        duracoes = etapa_render["duracoes_subetapas_s"]
+        self.assertEqual(set(duracoes), {
+            "busca_selecao_pexels",
+            "download_clipes",
+            "transcricao_whisper",
+            "composicao_encode",
+        })
+        self.assertTrue(all(isinstance(valor, (int, float)) and valor >= 0 for valor in duracoes.values()))
 
         self.upload.assert_not_called()
         self.assertFalse(os.path.exists(self.historico))
