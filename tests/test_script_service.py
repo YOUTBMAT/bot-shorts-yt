@@ -61,6 +61,65 @@ class GerarRoteiroTest(unittest.TestCase):
         options = self.client_factory.call_args.kwargs["http_options"]
         self.assertEqual(options.retry_options.attempts, 1)
 
+    def test_formato_das_metricas_quando_nao_ha_revisao(self, sleep):
+        self._run(_client(_resp(JSON_OK)))
+        tentativa = ss.ultimas_tentativas()[0]
+        self.assertEqual(
+            set(tentativa["geracao"]),
+            {"duracao_s", "tokens_entrada", "tokens_saida", "tokens_raciocinio"},
+        )
+        self.assertIsInstance(tentativa["geracao"]["duracao_s"], float)
+        self.assertIsNone(tentativa["geracao"]["tokens_entrada"])
+        self.assertIsNone(tentativa["geracao"]["tokens_saida"])
+        self.assertIsNone(tentativa["geracao"]["tokens_raciocinio"])
+        self.assertEqual(
+            tentativa["revisao_factual"],
+            {
+                "duracao_s": None,
+                "tokens_entrada": None,
+                "tokens_saida": None,
+                "tokens_raciocinio": None,
+            },
+        )
+
+    def test_metricas_separadas_e_tokens_de_cada_chamada(self, sleep):
+        alegacoes = [{"texto": "Fato", "fonte_nome": "Fonte", "fonte_url": "https://example.com"}]
+        geracao = _resp(JSON_OK)
+        geracao.usage_metadata = SimpleNamespace(
+            prompt_token_count=11,
+            candidates_token_count=22,
+            thoughts_token_count=33,
+        )
+        revisao = _resp('{"avaliacoes": []}')
+        revisao.usage_metadata = SimpleNamespace(prompt_token_count=44)
+        client = _client(geracao, revisao)
+        with mock.patch.object(ss.editorial, "normalizar_alegacoes", return_value=alegacoes), \
+             mock.patch.object(ss.editorial, "problemas_qualidade", return_value=[]), \
+             mock.patch.object(ss.editorial, "problemas_novidade", return_value=[]), \
+             mock.patch.object(ss.editorial, "alegacoes_reprovadas", return_value=[]), \
+             mock.patch.object(ss.time, "perf_counter", side_effect=[0, 1, 1.25, 2, 2.5, 3]):
+            self._run(client)
+        tentativa = ss.ultimas_tentativas()[0]
+        self.assertEqual(tentativa["duracao_s"], 3)
+        self.assertEqual(
+            tentativa["geracao"],
+            {
+                "duracao_s": 0.25,
+                "tokens_entrada": 11,
+                "tokens_saida": 22,
+                "tokens_raciocinio": 33,
+            },
+        )
+        self.assertEqual(
+            tentativa["revisao_factual"],
+            {
+                "duracao_s": 0.5,
+                "tokens_entrada": 44,
+                "tokens_saida": None,
+                "tokens_raciocinio": None,
+            },
+        )
+
     def test_429_cota_pula_direto_para_o_proximo_modelo(self, sleep):
         c = _client(_quota_api(), _resp(JSON_OK))
         self.assertEqual(self._run(c)[0], "Titulo bom palavra")
@@ -73,12 +132,36 @@ class GerarRoteiroTest(unittest.TestCase):
                     "tentativa": 1,
                     "motivo": "api_transitorio",
                     "duracao_s": mock.ANY,
+                    "geracao": {
+                        "duracao_s": mock.ANY,
+                        "tokens_entrada": None,
+                        "tokens_saida": None,
+                        "tokens_raciocinio": None,
+                    },
+                    "revisao_factual": {
+                        "duracao_s": None,
+                        "tokens_entrada": None,
+                        "tokens_saida": None,
+                        "tokens_raciocinio": None,
+                    },
                 },
                 {
                     "modelo": "m2",
                     "tentativa": 1,
                     "motivo": "ok",
                     "duracao_s": mock.ANY,
+                    "geracao": {
+                        "duracao_s": mock.ANY,
+                        "tokens_entrada": None,
+                        "tokens_saida": None,
+                        "tokens_raciocinio": None,
+                    },
+                    "revisao_factual": {
+                        "duracao_s": None,
+                        "tokens_entrada": None,
+                        "tokens_saida": None,
+                        "tokens_raciocinio": None,
+                    },
                 },
             ],
         )
@@ -86,11 +169,19 @@ class GerarRoteiroTest(unittest.TestCase):
 
     def test_registra_duracao_de_cada_tentativa(self, sleep):
         c = _client(_resp("nao e json"), _resp(JSON_OK))
-        with mock.patch.object(ss.time, "perf_counter", side_effect=[10.0, 12.5, 20.0, 21.25]):
+        with mock.patch.object(
+            ss.time,
+            "perf_counter",
+            side_effect=[10.0, 10.1, 10.2, 12.5, 20.0, 20.1, 20.2, 21.25],
+        ):
             self.assertEqual(self._run(c)[0], "Titulo bom palavra")
         self.assertEqual(
             [tentativa["duracao_s"] for tentativa in ss.ultimas_tentativas()],
             [2.5, 1.25],
+        )
+        self.assertEqual(
+            [tentativa["geracao"]["duracao_s"] for tentativa in ss.ultimas_tentativas()],
+            [0.1, 0.1],
         )
 
     def test_503_faz_uma_retentativa_apos_cinco_segundos(self, sleep):

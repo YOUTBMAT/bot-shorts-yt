@@ -109,6 +109,28 @@ def _definir_segmentos_broll(
     return segmentos
 
 
+def _duracoes_pexels(media_manager: Optional["MediaManager"]) -> dict:
+    duracoes = {"busca_selecao_pexels": 0.0, "download_clipes": 0.0}
+    if media_manager is None:
+        return duracoes
+
+    vistos = set()
+    for provider in (
+        getattr(media_manager, "provider", None),
+        getattr(media_manager, "provider_fallback", None),
+    ):
+        if provider is None or id(provider) in vistos:
+            continue
+        vistos.add(id(provider))
+        medidas = getattr(provider, "_duracoes_render_s", None)
+        if isinstance(medidas, dict):
+            for chave in duracoes:
+                valor = medidas.get(chave, 0.0)
+                if isinstance(valor, (int, float)):
+                    duracoes[chave] += valor
+    return duracoes
+
+
 def _preparar_clip_de_fundo(
     caminho: str,
     duracao_alvo: float,
@@ -599,6 +621,9 @@ def criar_video(
     # Referências guardadas à parte para garantir o fechamento de todos os
     # clips abertos, mesmo em caso de erro no meio do processo.
     clips_para_fechar: List = []
+    inicio_render_total = time.perf_counter()
+    duracoes_pexels_iniciais = _duracoes_pexels(media_manager)
+    duracao_transcricao = 0.0
 
     try:
         clip_audio = AudioFileClip(caminho_audio)
@@ -626,7 +651,11 @@ def criar_video(
         # onde o B-roll troca (Fase 4) — nunca uma troca de vídeo no meio
         # de uma legenda em exibição.
         _resetar_cache_legendas()
-        palavras = transcrever_narracao(caminho_audio)
+        inicio_transcricao = time.perf_counter()
+        try:
+            palavras = transcrever_narracao(caminho_audio)
+        finally:
+            duracao_transcricao = time.perf_counter() - inicio_transcricao
         palavras, _quantidade_ajustada = _limitar_palavras_a_duracao(palavras, duracao_final)
         if _quantidade_ajustada:
             print(
@@ -796,3 +825,27 @@ def criar_video(
                 clip.close()
             except Exception:
                 pass  # nunca deixa um erro de limpeza mascarar o erro original
+        duracoes_render = getattr(media_manager, "duracoes_render_s", None)
+        if isinstance(duracoes_render, dict):
+            duracoes_pexels_finais = _duracoes_pexels(media_manager)
+            duracao_busca = max(
+                0.0,
+                duracoes_pexels_finais["busca_selecao_pexels"]
+                - duracoes_pexels_iniciais["busca_selecao_pexels"],
+            )
+            duracao_download = max(
+                0.0,
+                duracoes_pexels_finais["download_clipes"]
+                - duracoes_pexels_iniciais["download_clipes"],
+            )
+            duracoes_render["busca_selecao_pexels"] += duracao_busca
+            duracoes_render["download_clipes"] += duracao_download
+            duracoes_render["transcricao_whisper"] += duracao_transcricao
+            duracoes_render["composicao_encode"] += max(
+                0.0,
+                time.perf_counter()
+                - inicio_render_total
+                - duracao_busca
+                - duracao_download
+                - duracao_transcricao,
+            )

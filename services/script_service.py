@@ -357,15 +357,62 @@ def _mensagem_permanente(modelo: str, err: Exception) -> str:
     return f"Falha permanente com '{modelo}': {dica}. Detalhe: {err}"
 
 
-def _chamar_json(client, modelo: str, prompt: str, response_schema: Optional[dict] = None) -> dict:
+def _nova_metrica_chamada() -> dict:
+    return {
+        "duracao_s": None,
+        "tokens_entrada": None,
+        "tokens_saida": None,
+        "tokens_raciocinio": None,
+    }
+
+
+def _registrar_tokens(resposta, metrica: dict) -> None:
+    """Copia usage_metadata se disponível, sem deixar a instrumentação afetar a chamada."""
+    try:
+        uso = getattr(resposta, "usage_metadata", None)
+        for campo, origem in (
+            ("tokens_entrada", "prompt_token_count"),
+            ("tokens_saida", "candidates_token_count"),
+            ("tokens_raciocinio", "thoughts_token_count"),
+        ):
+            valor = getattr(uso, origem, None)
+            metrica[campo] = valor if isinstance(valor, int) and not isinstance(valor, bool) else None
+    except Exception:
+        metrica["tokens_entrada"] = None
+        metrica["tokens_saida"] = None
+        metrica["tokens_raciocinio"] = None
+
+
+def _chamar_json(
+    client,
+    modelo: str,
+    prompt: str,
+    response_schema: Optional[dict] = None,
+    metricas: Optional[dict] = None,
+    etapa: str = "geracao",
+) -> dict:
+    metrica = metricas.get(etapa) if metricas is not None else None
+    try:
+        inicio = time.perf_counter()
+    except Exception:
+        inicio = None
     config = {"response_mime_type": "application/json"}
     if response_schema is not None:
         config["response_schema"] = response_schema
-    resposta = client.models.generate_content(
-        model=modelo,
-        contents=prompt,
-        config=types.GenerateContentConfig(**config),
-    )
+    try:
+        resposta = client.models.generate_content(
+            model=modelo,
+            contents=prompt,
+            config=types.GenerateContentConfig(**config),
+        )
+    finally:
+        if metrica is not None and inicio is not None:
+            try:
+                metrica["duracao_s"] = round(time.perf_counter() - inicio, 2)
+            except Exception:
+                metrica["duracao_s"] = None
+    if metrica is not None:
+        _registrar_tokens(resposta, metrica)
     if not resposta or not resposta.text:
         raise ValueError("Resposta vazia do modelo.")
     dados = _extrair_json(resposta.text)
@@ -395,7 +442,15 @@ com uma entrada por alegação.
 """.strip()
 
 
-def _checar_editorial(client, modelo: str, titulo: str, roteiro: str, bruto, historico: list) -> list:
+def _checar_editorial(
+    client,
+    modelo: str,
+    titulo: str,
+    roteiro: str,
+    bruto,
+    historico: list,
+    metricas: Optional[dict] = None,
+) -> list:
     """Rejeita (ValueError) roteiro fraco, repetido ou com alegação sem fonte/duvidosa."""
     alegacoes = editorial.normalizar_alegacoes(bruto)
     motivos = editorial.problemas_qualidade(titulo, roteiro) + editorial.problemas_novidade(roteiro, historico)
@@ -403,7 +458,13 @@ def _checar_editorial(client, modelo: str, titulo: str, roteiro: str, bruto, his
         raise ValueError("Reprovado editorialmente: " + "; ".join(motivos))
     if not alegacoes:
         return alegacoes
-    revisao = _chamar_json(client, modelo, _prompt_revisao(titulo, roteiro, alegacoes))
+    revisao = _chamar_json(
+        client,
+        modelo,
+        _prompt_revisao(titulo, roteiro, alegacoes),
+        metricas=metricas,
+        etapa="revisao_factual",
+    )
     motivos = editorial.alegacoes_reprovadas(alegacoes, revisao)
     if motivos:
         raise ValueError("Reprovado na revisão: " + "; ".join(motivos))
@@ -416,6 +477,7 @@ def _gerar_com_modelo(
     prompt: str,
     historico: Optional[list] = None,
     scene_queries: Optional[bool] = None,
+    metricas: Optional[dict] = None,
 ):
     """Retorna (titulo, roteiro, alegacoes); resposta sem a chave "alegacoes" é rejeitada."""
     global _ultimas_cenas
@@ -426,6 +488,8 @@ def _gerar_com_modelo(
         client,
         modelo,
         prompt,
+        metricas=metricas,
+        etapa="geracao",
         response_schema=SCENE_RESPONSE_SCHEMA if scene_queries else None,
     )
     cenas: list[dict] = []
@@ -435,7 +499,9 @@ def _gerar_com_modelo(
         titulo, roteiro = _validar_roteiro(dados)
     if "alegacoes" not in dados:
         raise ValueError("JSON não contém a chave 'alegacoes'.")
-    alegacoes = _checar_editorial(client, modelo, titulo, roteiro, dados["alegacoes"], historico or [])
+    alegacoes = _checar_editorial(
+        client, modelo, titulo, roteiro, dados["alegacoes"], historico or [], metricas
+    )
     _ultimas_cenas = cenas
     return titulo, roteiro, alegacoes
 
@@ -480,16 +546,26 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
     for modelo in _modelos():
         for tentativa in range(1, MAX_RETRIES + 1):
             inicio_tentativa = time.perf_counter()
+            metricas = {
+                "geracao": _nova_metrica_chamada(),
+                "revisao_factual": _nova_metrica_chamada(),
+            }
             try:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
                 titulo, roteiro, alegacoes = _gerar_com_modelo(
-                    client, modelo, prompt, historico, scene_queries=scene_queries
+                    client,
+                    modelo,
+                    prompt,
+                    historico,
+                    scene_queries=scene_queries,
+                    metricas=metricas,
                 )
                 _tentativas.append({
                     "modelo": modelo,
                     "tentativa": tentativa,
                     "motivo": "ok",
                     "duracao_s": round(time.perf_counter() - inicio_tentativa, 2),
+                    **metricas,
                 })
                 print(f"Sucesso utilizando '{modelo}'!")
                 _gravar_meta(titulo, roteiro, alegacoes, _ultimas_cenas if scene_queries else None)
@@ -501,6 +577,7 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
                     "tentativa": tentativa,
                     "motivo": _motivo_curto(err),
                     "duracao_s": round(time.perf_counter() - inicio_tentativa, 2),
+                    **metricas,
                 })
                 print(f"Falha com '{modelo}' (tentativa {tentativa}/{MAX_RETRIES}): {err}")
                 tipo = _classificar_erro(err)

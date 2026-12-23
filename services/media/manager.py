@@ -42,6 +42,12 @@ class MediaManager:
         self.usados_nesta_execucao: List[str] = []
         self.caminhos_pendentes: List[str] = []
         self.timeline_broll: List[dict] = []
+        self.duracoes_render_s: Dict[str, float] = {
+            "busca_selecao_pexels": 0.0,
+            "download_clipes": 0.0,
+            "transcricao_whisper": 0.0,
+            "composicao_encode": 0.0,
+        }
 
     # --- histórico / diversidade (inalterado desde a Fase 5) --------------
     def _carregar_historico(self) -> List[str]:

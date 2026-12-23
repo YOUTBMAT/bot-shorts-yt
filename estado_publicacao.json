@@ -773,6 +773,45 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "c29289903117110468acce37832f232c1f4768f4b6f4c997e0f8c5bc2cb2fde2": {
+      "status": "AGENDADO",
+      "video_id": "FSKp15ZYy0o",
+      "publish_at": "2026-12-25T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "41720875",
+          "url": "https://www.pexels.com/video/industrial-boiler-room-with-metal-pipes-41720875/",
+          "autor": "Matthias Groeneveld",
+          "autor_url": "https://www.pexels.com/@matthiasgroeneveld",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "30409130",
+          "url": "https://www.pexels.com/video/precision-sheet-metal-laser-cutting-process-30409130/",
+          "autor": "Cemrecan Yurtman",
+          "autor_url": "https://www.pexels.com/@cmrcn",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "25935017",
+          "url": "https://www.pexels.com/video/an-artist-s-illustration-of-artificial-intelligence-ai-this-image-explores-how-ai-can-be-for-sustainability-efforts-it-was-created-by-dada-projects-as-part-of-the-visualising-ai-projec-25935017/",
+          "autor": "Google DeepMind",
+          "autor_url": "https://www.pexels.com/@googledeepmind",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "6566841",
+          "url": "https://www.pexels.com/video/burning-firewood-in-the-fireplace-6566841/",
+          "autor": "cottonbro studio",
+          "autor_url": "https://www.pexels.com/@cottonbro",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1

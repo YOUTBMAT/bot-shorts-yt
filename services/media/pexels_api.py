@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from functools import wraps
 from typing import Dict, List, Optional, Tuple
 
 from models.media import MediaItem
@@ -16,6 +17,34 @@ from services.media.pexels_cache import PexelsCacheMixin
 from services.media.queries import PexelsQueriesMixin
 from services.media.scoring import _componentes_score_candidato_broll, _pontuar_candidato_broll
 from services.media.vocabulario import PEXELS_QUERIES_FALLBACK_GENERICAS
+
+
+def _duracoes_render(provider) -> Dict[str, float]:
+    duracoes = getattr(provider, "_duracoes_render_s", None)
+    if not isinstance(duracoes, dict):
+        duracoes = {"busca_selecao_pexels": 0.0, "download_clipes": 0.0}
+        provider._duracoes_render_s = duracoes
+    return duracoes
+
+
+def _medir_subetapa_render(chave: str, excluir_downloads: bool = False):
+    def decorar(func):
+        @wraps(func)
+        def wrapper(self, *args, **kwargs):
+            duracoes = _duracoes_render(self)
+            downloads_antes = duracoes["download_clipes"]
+            inicio = time.perf_counter()
+            try:
+                return func(self, *args, **kwargs)
+            finally:
+                duracao = time.perf_counter() - inicio
+                if excluir_downloads:
+                    duracao -= duracoes["download_clipes"] - downloads_antes
+                duracoes[chave] += max(0.0, duracao)
+
+        return wrapper
+
+    return decorar
 
 
 class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
@@ -81,6 +110,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         # total de downloads da execução (não só de uma chamada isolada)
         # ultrapassar `PEXELS_MAX_DOWNLOADS`.
         self._downloads_nesta_execucao: int = 0
+        self._duracoes_render_s = {"busca_selecao_pexels": 0.0, "download_clipes": 0.0}
 
     # --- busca / download ---------------------------------------------------
     def _ler_corpo_erro(self, err: "urllib.error.HTTPError") -> str:
@@ -269,6 +299,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
 
         return max(candidatos, key=pontuacao)
 
+    @_medir_subetapa_render("download_clipes")
     def _baixar_arquivo(self, url: str, destino: str) -> bool:
         """Baixa para um arquivo temporário `.part` e só promove para o
         destino final (`os.replace`, atômico) se o download terminar sem
@@ -302,6 +333,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         return True
 
     # --- interface MediaProvider -----------------------------------------
+    @_medir_subetapa_render("busca_selecao_pexels", excluir_downloads=True)
     def listar_videos(self, contexto: Optional[str] = None) -> List[MediaItem]:
         """Fluxo: reaproveita cache válido primeiro (evita gastar
         quota/banda à toa); só busca/baixa mais se ainda faltar para
@@ -384,6 +416,7 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         return em_cache + novos
 
     # --- B-roll contextual por trecho (Fase 2) ------------------------------
+    @_medir_subetapa_render("busca_selecao_pexels", excluir_downloads=True)
     def listar_videos_contextual(
         self,
         texto: str,

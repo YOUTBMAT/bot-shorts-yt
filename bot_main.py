@@ -252,6 +252,27 @@ def _usou_fallback_local(media_manager) -> Optional[bool]:
         return None
 
 
+def _anexar_duracoes_subetapas_render(media_manager) -> None:
+    duracoes = getattr(media_manager, "duracoes_render_s", None)
+    if not isinstance(duracoes, dict):
+        return
+    etapa_render = next(
+        (etapa for etapa in reversed(_diagnostico) if etapa["etapa"] == "🎬 Render"),
+        None,
+    )
+    if etapa_render is None:
+        return
+    chaves = (
+        "busca_selecao_pexels",
+        "download_clipes",
+        "transcricao_whisper",
+        "composicao_encode",
+    )
+    etapa_render["duracoes_subetapas_s"] = {
+        chave: round(float(duracoes.get(chave, 0.0)), 2) for chave in chaves
+    }
+
+
 def _formatar_linha_log(nome: str, status: str, duracao: float) -> str:
     pontos = max(3, LARGURA_LOG_TEMPOS - len(nome))
     return f"{nome} {'.' * pontos} {status} ({duracao:.2f}s)"
@@ -416,7 +437,6 @@ def main(dry_run: Optional[bool] = None) -> None:
         )
         if not isinstance(pexels_fallback_landscape_buscas, int):
             pexels_fallback_landscape_buscas = 0
-        pexels_provider = getattr(media_manager, "provider", None)
         pexels_scene_query_searches = getattr(pexels_provider, "scene_query_searches", 0)
         pexels_dictionary_fallback_searches = getattr(
             pexels_provider, "dictionary_fallback_searches", 0
@@ -425,6 +445,7 @@ def main(dry_run: Optional[bool] = None) -> None:
             pexels_scene_query_searches = 0
         if not isinstance(pexels_dictionary_fallback_searches, int):
             pexels_dictionary_fallback_searches = 0
+        _anexar_duracoes_subetapas_render(media_manager)
         print(
             f"🔎 Pexels fallback landscape: {pexels_fallback_landscape_buscas} "
             "busca(s) nesta execução."
