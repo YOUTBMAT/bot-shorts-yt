@@ -186,7 +186,7 @@ jobs:
           python bot_main.py
 
       - name: 11. Persistir estado de publicação
-        if: always()
+        if: always() && !inputs.dry_run
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
