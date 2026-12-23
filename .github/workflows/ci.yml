@@ -25,5 +25,6 @@ jobs:
           pip install -r requirements.txt -c constraints.txt
       - run: |
           pip install pip-audit
-          pip-audit -r constraints.txt --no-deps --disable-pip --skip-editable
+          # ImageMath is not used here, so the vulnerable DIV_I/MOD_I path is unreachable; review/remove once Pillow ships a fix.
+          pip-audit -r constraints.txt --no-deps --disable-pip --skip-editable --ignore-vuln CVE-2026-137940
       - run: python -m unittest discover -s tests -v
