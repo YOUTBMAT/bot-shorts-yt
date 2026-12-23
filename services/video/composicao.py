@@ -15,7 +15,15 @@ from services.video.constantes import BROLL_FOLGA_MINIMA_PARA_VARIAR_INICIO, BRO
 from services.video.depuracao import _debug_aplicar_borda_canvas, _debug_registrar, _debug_registrar_composicao
 from services.video.efeitos import _aplicar_fade_video_suave, _aplicar_ken_burns, _aplicar_vinheta, _criar_barra_progresso, _redimensionar_para_vertical
 from services.video.legendas import _CACHE_PALAVRAS_RENDERIZADAS, _criar_clips_de_legenda, _estatisticas_cache, _resetar_cache_legendas
-from services.video.transcricao import PalavraLegenda, _limitar_palavras_a_duracao, _reagrupar_ate_teto, _texto_do_segmento, agrupar_palavras_em_blocos, transcrever_narracao
+from services.video.transcricao import (
+    PalavraLegenda,
+    _limitar_palavras_a_duracao,
+    _mapear_cenas_a_trechos,
+    _reagrupar_ate_teto,
+    _texto_do_segmento,
+    agrupar_palavras_em_blocos,
+    transcrever_narracao,
+)
 
 
 def _verificar_fundo_saudavel(clip: VideoFileClip, caminho: str, fracao_preta_maxima: float = 0.25) -> None:
@@ -235,6 +243,7 @@ def _montar_fundo_multiplo(
     roteiro_completo: str,
     clips_para_fechar: List,
     media_manager: Optional["MediaManager"],
+    cenas_alinhadas: Optional[List[dict]] = None,
 ) -> Tuple[VideoClip, List[str]]:
     """Monta o fundo dinâmico do vídeo concatenando um B-roll DIFERENTE por
     trecho (Fase 4), reaproveitando o Ken Burns já existente
@@ -310,6 +319,10 @@ def _montar_fundo_multiplo(
         ]
 
         texto_trecho = _texto_do_segmento((inicio, fim), palavras) or roteiro_completo
+        cena_trecho = _cena_com_maior_sobreposicao((inicio, fim), cenas_alinhadas or [])
+        consultas_visuais_en = (
+            cena_trecho.get("consultas_visuais_en", []) if cena_trecho else []
+        )
         print(
             f"🎞️ B-roll {indice_segmento + 1}/{len(segmentos)}\n"
             f"📝 Texto: \"{texto_trecho[:100]}{'…' if len(texto_trecho) > 100 else ''}\""
@@ -317,11 +330,15 @@ def _montar_fundo_multiplo(
 
         fila_candidatos: List[str] = []
         if media_manager is not None:
+            argumentos_consulta = {}
+            if consultas_visuais_en:
+                argumentos_consulta["consultas_visuais_en"] = consultas_visuais_en
             fila_candidatos = list(media_manager.escolher_videos_contextuais(
                 texto=texto_trecho,
                 duracao_alvo=duracao_segmento,
                 excluir=set(caminhos_usados),
                 contexto=roteiro_completo,
+                **argumentos_consulta,
             ) or [])
             print(
                 f"🎯 Candidatos contextuais selecionados: {len(fila_candidatos)}: "
@@ -491,16 +508,46 @@ def _montar_fundo_multiplo(
     return fundo_dinamico, caminhos_usados
 
 
+def _cena_com_maior_sobreposicao(
+    segmento: Tuple[float, float], cenas_alinhadas: List[dict]
+) -> Optional[dict]:
+    """Escolhe a cena que cobre a maior parte do trecho de B-roll."""
+    if not cenas_alinhadas:
+        return None
+    inicio, fim = segmento
+    sobreposicao = lambda cena: max(
+        0.0,
+        min(fim, cena["fim_s"]) - max(inicio, cena["inicio_s"]),
+    )
+    melhor = max(
+        cenas_alinhadas,
+        key=sobreposicao,
+    )
+    if sobreposicao(melhor) > 0:
+        return melhor
+    meio = (inicio + fim) / 2
+    return min(
+        cenas_alinhadas,
+        key=lambda cena: min(abs(meio - cena["inicio_s"]), abs(meio - cena["fim_s"])),
+    )
+
+
 def escolher_fundo_e_criar_video(
-    roteiro: str, caminho_audio: str, media_manager: MediaManager
+    roteiro: str,
+    caminho_audio: str,
+    media_manager: MediaManager,
+    cenas: Optional[List[dict]] = None,
 ) -> str:
     """Renderiza com mídia contextual e deixa o histórico pendente para o QA."""
     ultimo_erro: Optional[Exception] = None
 
     for tentativa in range(1, MEDIA_MAX_TENTATIVAS + 1):
         try:
+            argumentos = {"media_manager": media_manager}
+            if cenas:
+                argumentos["cenas"] = cenas
             caminho_saida, caminhos_usados = criar_video(
-                roteiro, caminho_audio, [], media_manager=media_manager
+                roteiro, caminho_audio, [], **argumentos
             )
         except FundoInvalidoError as err:
             ultimo_erro = err
@@ -524,6 +571,7 @@ def criar_video(
     caminhos_video_fundo: List[str],
     caminho_saida: str = VIDEO_SAIDA_PATH,
     media_manager: Optional["MediaManager"] = None,
+    cenas: Optional[List[dict]] = None,
 ) -> Tuple[str, List[str]]:
     """Monta o vídeo final: fundo dinâmico com MÚLTIPLOS B-rolls (Fase 4 —
     um vídeo diferente por trecho da narração, cada um com seu próprio Ken
@@ -586,6 +634,7 @@ def criar_video(
                 f"do áudio ({duracao_final:.2f}s) foram ajustadas/descartadas."
             )
         grupos = agrupar_palavras_em_blocos(palavras)
+        cenas_alinhadas = _mapear_cenas_a_trechos(cenas or [], palavras)
         from services.qa_audiovisual import verificar_sincronia
         erros_sync = verificar_sincronia([(p.start, p.end) for p in palavras], duracao_final)
         if erros_sync:
@@ -605,7 +654,14 @@ def criar_video(
         # narrado ali (`palavras`), com o pool `caminhos_video_fundo`
         # (pré-buscado a partir do roteiro inteiro) como reserva.
         fundo_dinamico, caminhos_usados = _montar_fundo_multiplo(
-            segmentos, caminhos_video_fundo, grupos, palavras, roteiro_completo, clips_para_fechar, media_manager
+            segmentos,
+            caminhos_video_fundo,
+            grupos,
+            palavras,
+            roteiro_completo,
+            clips_para_fechar,
+            media_manager,
+            cenas_alinhadas,
         )
         _debug_registrar("05_ken_burns", fundo_dinamico)
 

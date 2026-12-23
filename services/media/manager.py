@@ -308,13 +308,25 @@ class MediaManager:
 
     # --- B-roll contextual por trecho (Fase 2) ------------------------------
     def escolher_video_contextual(
-        self, texto: str, duracao_alvo: float, excluir: Optional[set] = None, contexto: str = ""
+        self,
+        texto: str,
+        duracao_alvo: float,
+        excluir: Optional[set] = None,
+        contexto: str = "",
+        consultas_visuais_en: Optional[List[str]] = None,
     ) -> Optional[str]:
-        candidatos = self.escolher_videos_contextuais(texto, duracao_alvo, excluir, contexto)
+        candidatos = self.escolher_videos_contextuais(
+            texto, duracao_alvo, excluir, contexto, consultas_visuais_en
+        )
         return candidatos[0] if candidatos else None
 
     def escolher_videos_contextuais(
-        self, texto: str, duracao_alvo: float, excluir: Optional[set] = None, contexto: str = ""
+        self,
+        texto: str,
+        duracao_alvo: float,
+        excluir: Optional[set] = None,
+        contexto: str = "",
+        consultas_visuais_en: Optional[List[str]] = None,
     ) -> List[str]:
         """Como `escolher_video()`, mas pede candidatos relevantes para um
         TRECHO específico (Fase 2 — B-roll contextual), não para o
@@ -334,7 +346,9 @@ class MediaManager:
         os candidatos validados na ordem de relevância para que a composição
         possa aplicar sua validação visual antes de consultar o pool geral."""
         excluir = excluir or set()
-        candidatos = self._tentar_contextuais(self.provider, texto, duracao_alvo, excluir, contexto)
+        candidatos = self._tentar_contextuais(
+            self.provider, texto, duracao_alvo, excluir, contexto, consultas_visuais_en
+        )
         if candidatos:
             return candidatos
 
@@ -344,7 +358,12 @@ class MediaManager:
                 f"contextual para este trecho; tentando {type(self.provider_fallback).__name__}."
             )
             candidatos = self._tentar_contextuais(
-                self.provider_fallback, texto, duracao_alvo, excluir, contexto
+                self.provider_fallback,
+                texto,
+                duracao_alvo,
+                excluir,
+                contexto,
+                consultas_visuais_en,
             )
             if candidatos:
                 return candidatos
@@ -359,10 +378,27 @@ class MediaManager:
         return candidatos[0] if candidatos else None
 
     def _tentar_contextuais(
-        self, provider: MediaProvider, texto: str, duracao_alvo: float, excluir: set, contexto: str = ""
+        self,
+        provider: MediaProvider,
+        texto: str,
+        duracao_alvo: float,
+        excluir: set,
+        contexto: str = "",
+        consultas_visuais_en: Optional[List[str]] = None,
     ) -> List[str]:
         try:
-            candidatos = list(provider.listar_videos_contextual(texto, duracao_alvo, excluir, contexto=contexto))
+            if consultas_visuais_en:
+                candidatos = list(provider.listar_videos_contextual(
+                    texto,
+                    duracao_alvo,
+                    excluir,
+                    contexto=contexto,
+                    consultas_visuais_en=consultas_visuais_en,
+                ))
+            else:
+                candidatos = list(provider.listar_videos_contextual(
+                    texto, duracao_alvo, excluir, contexto=contexto
+                ))
         except Exception as err:
             print(f"⚠️ {type(provider).__name__} falhou ao buscar B-roll contextual ({err}).")
             return []

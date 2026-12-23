@@ -7,6 +7,8 @@ import subprocess
 import time
 import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
+from math import ceil
 from faster_whisper import WhisperModel
 from typing import List, Optional, Tuple
 from services.video.constantes import DURACAO_MINIMA_SEGURANCA, MAX_GROUP_WORDS, MIN_GROUP_WORDS, PAUSA_MINIMA_QUEBRA, TRANSCRIPTION_ENGINE, WHISPER_COMPUTE_TYPE, WHISPER_LANGUAGE, WHISPER_MODEL_SIZE
@@ -43,6 +45,73 @@ def _normalizar_palavra(palavra: str) -> str:
     comparações internas (palavra-chave, palavras inseparáveis)."""
     sem_acento = unicodedata.normalize("NFKD", palavra).encode("ascii", "ignore").decode("ascii")
     return re.sub(r"[^a-z0-9]", "", sem_acento.lower())
+
+
+def _mapear_cenas_a_trechos(cenas: List[dict], palavras: List["PalavraLegenda"]) -> List[dict]:
+    """Alinha cenas monotonicamente ao Whisper; usa proporção de caracteres se fraco."""
+    if not cenas or not palavras:
+        return []
+
+    tokens_whisper = [_normalizar_palavra(p.palavra) for p in palavras]
+    pesos = [max(1, len(str(cena.get("narracao", "")).strip())) for cena in cenas]
+    peso_total = sum(pesos)
+    inicio_total = palavras[0].start
+    fim_total = palavras[-1].end
+    limites_whisper = sorted({
+        instante
+        for palavra in palavras
+        for instante in (palavra.start, palavra.end)
+    })
+
+    def limite_proporcional(fracao: float) -> float:
+        alvo = inicio_total + max(0.0, min(1.0, fracao)) * (fim_total - inicio_total)
+        return min(limites_whisper, key=lambda instante: abs(instante - alvo))
+
+    resultado = []
+    cursor_whisper = 0
+    cursor_peso = 0
+    fim_anterior = inicio_total
+    for cena, peso in zip(cenas, pesos):
+        tokens_cena = [
+            _normalizar_palavra(token)
+            for token in re.findall(r"[A-Za-zÀ-ÿ0-9]+", str(cena.get("narracao", "")))
+        ]
+        tokens_cena = [token for token in tokens_cena if token]
+        blocos = SequenceMatcher(
+            None,
+            tokens_cena,
+            tokens_whisper[cursor_whisper:],
+            autojunk=False,
+        ).get_matching_blocks()
+        correspondencias = [bloco for bloco in blocos if bloco.size]
+        total_correspondencias = sum(bloco.size for bloco in correspondencias)
+        minimo_correspondencias = max(2, ceil(len(tokens_cena) * 0.55))
+
+        if tokens_cena and total_correspondencias >= minimo_correspondencias:
+            primeiro = cursor_whisper + correspondencias[0].b
+            ultimo_bloco = correspondencias[-1]
+            ultimo = cursor_whisper + ultimo_bloco.b + ultimo_bloco.size - 1
+            inicio, fim = palavras[primeiro].start, palavras[ultimo].end
+            metodo = "whisper_match"
+            cursor_whisper = ultimo + 1
+        else:
+            cursor_peso_seguinte = cursor_peso + peso
+            inicio = limite_proporcional(cursor_peso / peso_total)
+            fim = limite_proporcional(cursor_peso_seguinte / peso_total)
+            metodo = "proporcional"
+
+        inicio = max(inicio, fim_anterior)
+        fim = max(fim, inicio)
+        resultado.append({
+            "inicio_s": inicio,
+            "fim_s": fim,
+            "consultas_visuais_en": list(cena.get("consultas_visuais_en") or []),
+            "metodo": metodo,
+        })
+        fim_anterior = fim
+        cursor_peso += peso
+
+    return resultado
 
 
 _REGEX_NUMERO = re.compile(r"^\d+([.,]\d+)?%?$")
