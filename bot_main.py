@@ -16,7 +16,13 @@ from services.metricas import METRICAS_PATH, registrar_execucao, url_execucao_se
 from services.editorial import registrar_historico
 from services.notificacao_service import notificar_resultado
 from services.preflight_service import verificar_preflight
-from services.script_service import HISTORICO_PATH, gerar_roteiro_gemini, ultimas_tentativas
+from services.script_service import (
+    HISTORICO_PATH,
+    consultas_visuais_por_cena_ativas,
+    gerar_roteiro_gemini,
+    ultimas_cenas,
+    ultimas_tentativas,
+)
 from services.tts_service import gerar_audio_edge_tts
 from services.video_service import escolher_fundo_e_criar_video, validar_video_final
 from services.youtube_statistics import ESTADO_PUBLICACAO_PATH, coletar_estatisticas_publicas
@@ -110,6 +116,10 @@ def _tabela_markdown(resumo: Dict[str, Any]) -> str:
     linhas += [
         "",
         f"Buscas Pexels com fallback landscape: {resumo.get('pexels_fallback_landscape_buscas', 0)}",
+        f"Consultas Pexels por cena: {resumo.get('pexels_scene_query_searches', 0)}",
+        f"Consultas Pexels pelo dicionário fallback: "
+        f"{resumo.get('pexels_dictionary_fallback_searches', 0)}",
+        f"SHORTS_SCENE_QUERIES: {'on' if resumo.get('scene_queries_enabled') else 'off'}",
     ]
     contagem = Counter(t["motivo"] for t in resumo.get("tentativas_roteiro", []))
     if contagem:
@@ -137,6 +147,8 @@ def _gravar_resumo(
     publicacao: Optional[Dict[str, Any]] = None,
     qa: Optional[Dict[str, Any]] = None,
     pexels_fallback_landscape_buscas: int = 0,
+    pexels_scene_query_searches: int = 0,
+    pexels_dictionary_fallback_searches: int = 0,
 ) -> Dict[str, Any]:
     """Grava run_summary.json e o GITHUB_STEP_SUMMARY; nunca derruba a execução. Devolve o resumo."""
     resumo = {
@@ -145,6 +157,9 @@ def _gravar_resumo(
         "duracao_total_s": round(duracao_total, 2),
         "fallback_midia": fallback_midia,
         "pexels_fallback_landscape_buscas": pexels_fallback_landscape_buscas,
+        "scene_queries_enabled": consultas_visuais_por_cena_ativas(),
+        "pexels_scene_query_searches": pexels_scene_query_searches,
+        "pexels_dictionary_fallback_searches": pexels_dictionary_fallback_searches,
         "etapas": list(_diagnostico),
         "tentativas_roteiro": ultimas_tentativas(),
     }
@@ -329,11 +344,15 @@ def main(dry_run: Optional[bool] = None) -> None:
     publicacao_resumo: Optional[Dict[str, Any]] = None
     qa_resumo: Optional[Dict[str, Any]] = None
     video_path: Optional[str] = None
+    cenas_roteiro: List[Dict[str, Any]] = []
     _diagnostico.clear()
 
     try:
         modo_publicacao = obter_modo_publicacao()
         titulo, roteiro = _rodar_etapa("🧠 Gemini", tempos, gerar_roteiro_gemini)
+        cenas_roteiro = (
+            ultimas_cenas() if consultas_visuais_por_cena_ativas() else []
+        )
 
         def gerar_audio():
             sucesso = asyncio.run(gerar_audio_edge_tts(roteiro, NARRACAO_PATH))
@@ -343,8 +362,15 @@ def main(dry_run: Optional[bool] = None) -> None:
 
         audio_path = _rodar_etapa("🎙 Narração (TTS)", tempos, gerar_audio)
         media_manager = _criar_media_manager()
+        argumentos_render = {"cenas": cenas_roteiro} if cenas_roteiro else {}
         video_path = _rodar_etapa(
-            "🎬 Render", tempos, escolher_fundo_e_criar_video, roteiro, audio_path, media_manager
+            "🎬 Render",
+            tempos,
+            escolher_fundo_e_criar_video,
+            roteiro,
+            audio_path,
+            media_manager,
+            **argumentos_render,
         )
         qa_aprovado = validar_video_final(video_path, media_manager.timeline_broll)
         qa_resumo = _resumo_qa(video_path, qa_aprovado)
@@ -411,15 +437,29 @@ def main(dry_run: Optional[bool] = None) -> None:
         )
         if not isinstance(pexels_fallback_landscape_buscas, int):
             pexels_fallback_landscape_buscas = 0
+        pexels_scene_query_searches = getattr(pexels_provider, "scene_query_searches", 0)
+        pexels_dictionary_fallback_searches = getattr(
+            pexels_provider, "dictionary_fallback_searches", 0
+        )
+        if not isinstance(pexels_scene_query_searches, int):
+            pexels_scene_query_searches = 0
+        if not isinstance(pexels_dictionary_fallback_searches, int):
+            pexels_dictionary_fallback_searches = 0
         _anexar_duracoes_subetapas_render(media_manager)
         print(
             f"🔎 Pexels fallback landscape: {pexels_fallback_landscape_buscas} "
             "busca(s) nesta execução."
         )
+        print(
+            f"🔎 Pexels scene query/dictionary fallback: "
+            f"{pexels_scene_query_searches}/{pexels_dictionary_fallback_searches} busca(s)."
+        )
         resumo = _gravar_resumo(
             resultado, dry_run, time.perf_counter() - inicio_total,
             _usou_fallback_local(media_manager), publicacao_resumo, qa_resumo,
             pexels_fallback_landscape_buscas=pexels_fallback_landscape_buscas,
+            pexels_scene_query_searches=pexels_scene_query_searches,
+            pexels_dictionary_fallback_searches=pexels_dictionary_fallback_searches,
         )
         _registrar_metricas(resumo)
         _coletar_estatisticas_youtube(dry_run)

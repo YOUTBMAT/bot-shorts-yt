@@ -102,6 +102,8 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         # cacheado para evitar repetir a mesma combinação nesta execução).
         self._cache_busca_execucao: Dict[Tuple[str, str], List[dict]] = {}
         self.fallback_landscape_searches: int = 0
+        self.scene_query_searches: int = 0
+        self.dictionary_fallback_searches: int = 0
         # Contador de downloads efetivos nesta execução, compartilhado
         # entre o fluxo antigo (`listar_videos`) e o novo por-trecho
         # (`listar_videos_contextual`) — item 19 da Fase 2: nunca deixa o
@@ -416,7 +418,12 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
     # --- B-roll contextual por trecho (Fase 2) ------------------------------
     @_medir_subetapa_render("busca_selecao_pexels", excluir_downloads=True)
     def listar_videos_contextual(
-        self, texto: str, duracao_alvo: float, ids_evitar: Optional[set] = None, contexto: str = ""
+        self,
+        texto: str,
+        duracao_alvo: float,
+        ids_evitar: Optional[set] = None,
+        contexto: str = "",
+        consultas_visuais_en: Optional[List[str]] = None,
     ) -> List[MediaItem]:
         """Sobrescreve o hook default: gera uma cascata de queries a partir
         do texto REALMENTE narrado neste trecho (via `_gerar_queries_visuais`,
@@ -425,11 +432,38 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         `_pontuar_candidato_broll` (melhor primeiro)."""
         if not texto:
             return []
-        queries = self._gerar_queries_visuais(texto, contexto=contexto)[:BROLL_MAX_QUERIES_POR_TRECHO]
+        consultas_cena = []
+        if isinstance(consultas_visuais_en, list) and len(consultas_visuais_en) == 2:
+            normalizadas = [
+                " ".join(query.split()) if isinstance(query, str) else ""
+                for query in consultas_visuais_en
+            ]
+            if all(normalizadas) and all(len(query) <= 120 for query in normalizadas):
+                consultas_cena = normalizadas
+
+        consultas_dicionario = self._gerar_queries_visuais(
+            texto, contexto=contexto
+        )[:BROLL_MAX_QUERIES_POR_TRECHO]
+        queries = []
+        origens = []
+        vistos = set()
+        for origem, candidatas in (
+            ("cena", consultas_cena),
+            ("dicionario", consultas_dicionario),
+        ):
+            for query in candidatas:
+                if query in vistos or len(queries) >= BROLL_MAX_QUERIES_POR_TRECHO:
+                    continue
+                vistos.add(query)
+                queries.append(query)
+                origens.append(origem)
+
         print("🎯 Queries semânticas:")
         for indice, query in enumerate(queries, start=1):
-            print(f"   {indice}. {query}")
-        itens = self._buscar_com_fallback_de_queries(queries, duracao_alvo, ids_evitar or set())
+            print(f"   {indice}. {query} ({origens[indice - 1]})")
+        itens = self._buscar_com_fallback_de_queries(
+            queries, duracao_alvo, ids_evitar or set(), origens=origens
+        )
         if itens:
             melhor = itens[0]
             print(f"🎯 Melhor candidato: {melhor.caminho} ({melhor.categoria})")
@@ -440,7 +474,11 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
         return itens
 
     def _buscar_com_fallback_de_queries(
-        self, queries: List[str], duracao_alvo: float, ids_evitar: set
+        self,
+        queries: List[str],
+        duracao_alvo: float,
+        ids_evitar: set,
+        origens: Optional[List[str]] = None,
     ) -> List[MediaItem]:
         """Cascata de queries (item 6 da Fase 2): tenta a query mais
         específica primeiro; só desce para a próxima se ainda não achou
@@ -468,6 +506,13 @@ class PexelsMediaProvider(PexelsCacheMixin, PexelsQueriesMixin, MediaProvider):
             if len({c[3] for c in candidatos_pontuados}) >= BROLL_CANDIDATOS_POR_TRECHO_ALVO:
                 break  # já tem candidatos suficientes; não gasta mais buscas
 
+            origem = origens[indice_query] if origens and indice_query < len(origens) else "dicionario"
+            if origem == "cena":
+                self.scene_query_searches = getattr(self, "scene_query_searches", 0) + 1
+            else:
+                self.dictionary_fallback_searches = (
+                    getattr(self, "dictionary_fallback_searches", 0) + 1
+                )
             # --- Diagnóstico (Fase 2.1.1, itens 2/6): distingue cache HIT
             # (resultado desta query já obtido nesta execução, nenhuma
             # requisição nova) de cache MISS (vai consultar a API agora).

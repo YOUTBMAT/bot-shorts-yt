@@ -7,6 +7,10 @@ on:
         description: 'Simular sem publicar'
         type: boolean
         default: false
+      scene_queries:
+        description: 'Usar consultas visuais do Gemini por cena'
+        type: boolean
+        default: false
       publication_mode:
         description: 'Visibilidade/agenda do vídeo'
         type: choice
@@ -174,6 +178,7 @@ jobs:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           SHORTS_WEBHOOK_URL: ${{ secrets.SHORTS_WEBHOOK_URL }}
           SHORTS_PUBLICATION_MODE: ${{ inputs.publication_mode || 'scheduled' }}
+          SHORTS_SCENE_QUERIES: ${{ inputs.scene_queries }}
           SHORTS_PUBLISH_TIME: ${{ vars.SHORTS_PUBLISH_TIME || '18:00' }}
           SHORTS_PUBLISH_MIN_LEAD_HOURS: ${{ vars.SHORTS_PUBLISH_MIN_LEAD_HOURS || '24' }}
           # Opcional: sem essa secret configurada, o bot funciona

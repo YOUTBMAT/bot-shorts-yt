@@ -68,20 +68,37 @@ class ResumoTest(unittest.TestCase):
         passo = os.path.join(d.name, "step.md")
         with mock.patch.object(bot_main, "ultimas_tentativas", return_value=tent), \
              mock.patch.object(bot_main, "RUN_SUMMARY_PATH", os.path.join(d.name, "r.json")), \
-             mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": passo}):
+             mock.patch.dict(os.environ, {
+                 "GITHUB_STEP_SUMMARY": passo,
+                 "SHORTS_SCENE_QUERIES": "true",
+             }):
             resumo = bot_main._gravar_resumo(
-                "sucesso", True, 1.0, pexels_fallback_landscape_buscas=2
+                "sucesso",
+                True,
+                1.0,
+                pexels_fallback_landscape_buscas=2,
+                pexels_scene_query_searches=3,
+                pexels_dictionary_fallback_searches=4,
             )
         self.assertEqual(resumo["tentativas_roteiro"], tent)
         self.assertEqual(resumo["pexels_fallback_landscape_buscas"], 2)
+        self.assertTrue(resumo["scene_queries_enabled"])
+        self.assertEqual(resumo["pexels_scene_query_searches"], 3)
+        self.assertEqual(resumo["pexels_dictionary_fallback_searches"], 4)
         with open(os.path.join(d.name, "r.json"), encoding="utf-8") as f:
             salvo = json.load(f)
             self.assertEqual(salvo["tentativas_roteiro"], tent)
             self.assertEqual(salvo["pexels_fallback_landscape_buscas"], 2)
+            self.assertTrue(salvo["scene_queries_enabled"])
+            self.assertEqual(salvo["pexels_scene_query_searches"], 3)
+            self.assertEqual(salvo["pexels_dictionary_fallback_searches"], 4)
         with open(passo, encoding="utf-8") as f:
             conteudo = f.read()
             self.assertIn("| duracao | 1 |", conteudo)
             self.assertIn("Buscas Pexels com fallback landscape: 2", conteudo)
+            self.assertIn("Consultas Pexels por cena: 3", conteudo)
+            self.assertIn("Consultas Pexels pelo dicionário fallback: 4", conteudo)
+            self.assertIn("SHORTS_SCENE_QUERIES: on", conteudo)
 
 
 if __name__ == "__main__":

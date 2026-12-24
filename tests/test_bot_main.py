@@ -30,6 +30,7 @@ class BotMainTest(unittest.TestCase):
             "escolher_fundo_e_criar_video": mock.patch.object(bot_main, "escolher_fundo_e_criar_video", return_value="out.mp4"),
             "validar_video_final": mock.patch.object(bot_main, "validar_video_final", return_value=True),
             "registrar_historico": mock.patch.object(bot_main, "registrar_historico"),
+            "ultimas_cenas": mock.patch.object(bot_main, "ultimas_cenas", return_value=[]),
             "fazer_upload_youtube": mock.patch.object(
                 bot_main, "fazer_upload_youtube", return_value=self.upload_result
             ),
@@ -46,7 +47,10 @@ class BotMainTest(unittest.TestCase):
             ),
         }
         self.m = {k: p.start() for k, p in patches.items()}
-        env_patch = mock.patch.dict(os.environ, {"SHORTS_PUBLICATION_MODE": "public"})
+        env_patch = mock.patch.dict(
+            os.environ,
+            {"SHORTS_PUBLICATION_MODE": "public", "SHORTS_SCENE_QUERIES": ""},
+        )
         env_patch.start()
         self.addCleanup(env_patch.stop)
         self.addCleanup(mock.patch.stopall)
@@ -182,6 +186,20 @@ class BotMainTest(unittest.TestCase):
         self.assertIn("DRY-RUN", self.out)
         self.assertIn("out.mp4", self.out)
         self.assertIn("Tit", self.out)
+
+    def test_flag_encaminha_cenas_ao_render(self):
+        cenas = [{
+            "narracao": "Uma cena curta.",
+            "consultas_visuais_en": ["short scene", "close-up"],
+        }]
+        self.m["ultimas_cenas"].return_value = cenas
+
+        with mock.patch.dict(os.environ, {"SHORTS_SCENE_QUERIES": "1"}):
+            self._run(dry_run=True)
+
+        self.m["escolher_fundo_e_criar_video"].assert_called_once_with(
+            "Rot", bot_main.NARRACAO_PATH, self.mm, cenas=cenas
+        )
 
     def test_dry_run_registra_plano_scheduled_sem_upload(self):
         self.m["criar_plano_publicacao"].return_value = {

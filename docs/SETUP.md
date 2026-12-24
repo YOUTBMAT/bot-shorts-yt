@@ -33,6 +33,7 @@ Opcionais:
 - `GEMINI_MODELS`: lista de modelos separados por vírgula, em ordem de tentativa. Padrão: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` (`DEFAULT_MODELS` em `services/script_service.py`); uma lista definida no ambiente substitui essa ordem.
 - `TTS_VOICE`: voz do Edge TTS. Padrão `pt-BR-AntonioNeural`.
 - `TTS_VOICES_FALLBACK`: vozes Edge TTS reserva, separadas por vírgula. Padrão `pt-BR-FranciscaNeural`; valor vazio desativa a reserva.
+- `SHORTS_SCENE_QUERIES`: `1`, `true` ou `yes` para usar consultas visuais do Gemini por cena; padrão desligado. Consultas ausentes/inválidas usam o dicionário PT→EN.
 - `DRY_RUN`: `1`, `true` ou `yes` para não publicar.
 - `SHORTS_WEBHOOK_URL`: opcional; webhook compatível com payload JSON `content` (por exemplo, Discord) para avisos de sucesso/falha. Não envia durante `--dry-run`; falhas de notificação são avisadas no log sem interromper o pipeline.
 - `SHORTS_PUBLICATION_MODE`: `public`, `private` ou `scheduled`; padrão `scheduled`. Defina `public` explicitamente para upload público imediato. O workflow também usa `scheduled` por padrão.
@@ -44,6 +45,7 @@ No Windows, se o banco IANA de fusos não estiver instalado, o bot registra um a
 
 No GitHub, configure os secrets em Settings > Secrets and variables > Actions (`GEMINI_API_KEY`, `YOUTUBE_TOKEN_JSON`, `PEXELS_API_KEY` e, opcionalmente, `YOUTUBE_API_KEY` e `SHORTS_WEBHOOK_URL`).
 Opcionalmente, configure as variables `SHORTS_PUBLISH_TIME` e `SHORTS_PUBLISH_MIN_LEAD_HOURS` para personalizar o horário e a antecedência usados pelo cron.
+Para testar o caminho opt-in sem publicar, defina `SHORTS_SCENE_QUERIES=1` e execute `python bot_main.py --dry-run`.
 
 ## Gerar o token OAuth
 1. No Google Cloud, crie um projeto, ative a YouTube Data API v3 e crie um OAuth client do tipo "Desktop app".

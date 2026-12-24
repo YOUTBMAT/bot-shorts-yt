@@ -257,6 +257,119 @@ class ValidacaoTest(unittest.TestCase):
         self.assertIn("- Tema 5", prompt)
         self.assertNotIn("- Tema 4", prompt)
 
+    def test_flag_scene_queries_fica_desligada_sem_env(self):
+        with mock.patch.dict(os.environ, {ss.SCENE_QUERIES_ENV_VAR: ""}):
+            self.assertFalse(ss.consultas_visuais_por_cena_ativas())
+
+    def test_consultas_invalidas_sao_normalizadas_como_ausentes(self):
+        self.assertEqual(ss._normalizar_consultas_visuais(None), [])
+        self.assertEqual(ss._normalizar_consultas_visuais(["one"]), [])
+        self.assertEqual(ss._normalizar_consultas_visuais(["one", ""]), [])
+        self.assertEqual(ss._normalizar_consultas_visuais(["one", 2]), [])
+        self.assertEqual(ss._normalizar_consultas_visuais(["  one  ", " two "]), ["one", "two"])
+
+    def test_roteiro_por_cena_valida_estrutura_e_normaliza_queries_por_cena(self):
+        palavras = ROTEIRO_OK.split()
+        dados = {
+            "titulo": "Titulo bom palavra",
+            "cenas": [
+                {"narracao": " ".join(palavras[:20])},
+                {"narracao": " ".join(palavras[20:40]), "consultas_visuais_en": [" ", "ocean"]},
+                {
+                    "narracao": " ".join(palavras[40:]),
+                    "consultas_visuais_en": ["moon surface", "night sky"],
+                },
+            ],
+        }
+        titulo, roteiro, cenas = ss._validar_roteiro_por_cena(dados)
+        self.assertEqual(titulo, "Titulo bom palavra")
+        self.assertEqual(roteiro, ROTEIRO_OK)
+        self.assertEqual(cenas[0]["consultas_visuais_en"], [])
+        self.assertEqual(cenas[1]["consultas_visuais_en"], [])
+        self.assertEqual(cenas[2]["consultas_visuais_en"], ["moon surface", "night sky"])
+
+    def test_roteiro_por_cena_rejeita_cena_sem_narracao(self):
+        with self.assertRaisesRegex(ValueError, "sem narração"):
+            ss._validar_roteiro_por_cena({
+                "titulo": "Titulo",
+                "cenas": [{"narracao": " "}],
+            })
+
+
+@mock.patch.dict(
+    os.environ,
+    {
+        "GEMINI_API_KEY": "k",
+        "GEMINI_MODELS": "m1,m2",
+        ss.SCENE_QUERIES_ENV_VAR: "true",
+    },
+)
+@mock.patch.object(ss.time, "sleep")
+class GerarRoteiroPorCenaTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for nome, arq in (("HISTORICO_PATH", "h.json"), ("META_PATH", "m.json")):
+            p = mock.patch.object(ss, nome, os.path.join(d.name, arq))
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_response_schema_e_consultas_invalidas_nao_repetem_geracao(self, sleep):
+        palavras = ROTEIRO_OK.split()
+        cenas = [
+            {"narracao": " ".join(palavras[:20])},
+            {"narracao": " ".join(palavras[20:40]), "consultas_visuais_en": ["invalid"]},
+            {
+                "narracao": " ".join(palavras[40:]),
+                "consultas_visuais_en": ["moon surface", "night sky"],
+            },
+        ]
+        resposta = json.dumps({
+            "titulo": "Titulo bom palavra",
+            "cenas": cenas,
+            "alegacoes": [],
+        })
+        client = _client(_resp(resposta))
+        with mock.patch.object(ss.genai, "Client", return_value=client):
+            self.assertEqual(ss.gerar_roteiro_gemini(), ("Titulo bom palavra", ROTEIRO_OK))
+
+        config = client.models.generate_content.call_args.kwargs["config"].model_dump()
+        self.assertEqual(config["response_mime_type"], "application/json")
+        schema = config["response_schema"]
+        self.assertEqual(schema["required"], ["titulo", "cenas", "alegacoes"])
+        cena_schema = schema["properties"]["cenas"]["items"]
+        self.assertEqual(cena_schema["required"], ["narracao"])
+        consulta_schema = cena_schema["properties"]["consultas_visuais_en"]
+        self.assertEqual((consulta_schema["minItems"], consulta_schema["maxItems"]), (2, 2))
+        self.assertEqual(client.models.generate_content.call_count, 1)
+        self.assertEqual(
+            [cena["consultas_visuais_en"] for cena in ss.ultimas_cenas()],
+            [[], [], ["moon surface", "night sky"]],
+        )
+        self.assertEqual(ss.ultimas_tentativas()[0]["motivo"], "ok")
+        sleep.assert_not_called()
+
+    def test_sem_cenas_rejeita_estrutura_e_reexecuta_geracao(self, sleep):
+        palavras = ROTEIRO_OK.split()
+        resposta = _resp(json.dumps({
+            "titulo": "Titulo bom palavra",
+            "cenas": [],
+            "alegacoes": [],
+        }))
+        resposta_valida = _resp(json.dumps({
+            "titulo": "Titulo bom palavra",
+            "cenas": [
+                {"narracao": " ".join(palavras[:20])},
+                {"narracao": " ".join(palavras[20:40])},
+                {"narracao": " ".join(palavras[40:])},
+            ],
+            "alegacoes": [],
+        }))
+        client = _client(resposta, resposta_valida)
+        with mock.patch.object(ss.genai, "Client", return_value=client):
+            self.assertEqual(ss.gerar_roteiro_gemini(), ("Titulo bom palavra", ROTEIRO_OK))
+        self.assertEqual(client.models.generate_content.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
