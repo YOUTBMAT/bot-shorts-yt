@@ -812,6 +812,53 @@
           "licenca": "Pexels License"
         }
       ]
+    },
+    "234c5a056fc13e2781bc33da23fd1223de7e071a6c39c7170f7e2a999abbf684": {
+      "status": "AGENDADO",
+      "video_id": "oyygVjtNjD8",
+      "publish_at": "2026-12-26T21:00:00Z",
+      "midias": [
+        {
+          "fonte": "Pexels",
+          "id": "41071111",
+          "url": "https://www.pexels.com/video/majestic-ice-formations-on-black-sand-beach-41071111/",
+          "autor": "Selim A",
+          "autor_url": "https://www.pexels.com/@selim-a-2165739349",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "8516378",
+          "url": "https://www.pexels.com/video/close-up-shot-of-a-shiny-paper-8516378/",
+          "autor": "Hanna Pad",
+          "autor_url": "https://www.pexels.com/@anna-nekrashevich",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "38903358",
+          "url": "https://www.pexels.com/video/vintage-mechanical-wall-clock-close-up-38903358/",
+          "autor": "Dr. Prashant Vaijinath",
+          "autor_url": "https://www.pexels.com/@dr-prashant-vaijinath-2162248764",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "25935017",
+          "url": "https://www.pexels.com/video/an-artist-s-illustration-of-artificial-intelligence-ai-this-image-explores-how-ai-can-be-for-sustainability-efforts-it-was-created-by-dada-projects-as-part-of-the-visualising-ai-projec-25935017/",
+          "autor": "Google DeepMind",
+          "autor_url": "https://www.pexels.com/@googledeepmind",
+          "licenca": "Pexels License"
+        },
+        {
+          "fonte": "Pexels",
+          "id": "5747525",
+          "url": "https://www.pexels.com/video/sky-at-night-with-stars-5747525/",
+          "autor": "Ahnaf Piash",
+          "autor_url": "https://www.pexels.com/@the-ahnafpiash",
+          "licenca": "Pexels License"
+        }
+      ]
     }
   },
   "versao": 1
