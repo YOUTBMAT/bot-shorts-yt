@@ -11,6 +11,15 @@ from services import script_service as ss
 
 ROTEIRO_OK = " ".join(["Palavra boa para o titulo bom e mais algumas outras."] * 7)
 JSON_OK = json.dumps({"titulo": "Titulo bom palavra", "roteiro": ROTEIRO_OK, "alegacoes": []})
+JSON_COM_ALEGACAO = json.dumps({
+    "titulo": "Titulo bom palavra",
+    "roteiro": ROTEIRO_OK,
+    "alegacoes": [{
+        "texto": "Alegação verificável.",
+        "fonte": {"nome": "Fonte", "url": "https://example.com/fato"},
+    }],
+})
+REVISAO_OK = '{"avaliacoes": [{"indice": 0, "veredito": "suportada"}]}'
 
 
 def _client(*efeitos):
@@ -81,6 +90,8 @@ class GerarRoteiroTest(unittest.TestCase):
                 "tokens_raciocinio": None,
             },
         )
+        self.assertEqual(tentativa["tentativas_revisao_factual"], 0)
+        self.assertEqual(tentativa["chamadas_revisao_factual"], [])
 
     def test_metricas_separadas_e_tokens_de_cada_chamada(self, sleep):
         alegacoes = [{"texto": "Fato", "fonte_nome": "Fonte", "fonte_url": "https://example.com"}]
@@ -119,6 +130,16 @@ class GerarRoteiroTest(unittest.TestCase):
                 "tokens_raciocinio": None,
             },
         )
+        self.assertEqual(tentativa["tentativas_revisao_factual"], 1)
+        self.assertEqual(
+            tentativa["chamadas_revisao_factual"],
+            [{
+                "duracao_s": 0.5,
+                "tokens_entrada": 44,
+                "tokens_saida": None,
+                "tokens_raciocinio": None,
+            }],
+        )
 
     def test_429_cota_pula_direto_para_o_proximo_modelo(self, sleep):
         c = _client(_quota_api(), _resp(JSON_OK))
@@ -144,6 +165,8 @@ class GerarRoteiroTest(unittest.TestCase):
                         "tokens_saida": None,
                         "tokens_raciocinio": None,
                     },
+                    "tentativas_revisao_factual": 0,
+                    "chamadas_revisao_factual": [],
                 },
                 {
                     "modelo": "m2",
@@ -162,6 +185,8 @@ class GerarRoteiroTest(unittest.TestCase):
                         "tokens_saida": None,
                         "tokens_raciocinio": None,
                     },
+                    "tentativas_revisao_factual": 0,
+                    "chamadas_revisao_factual": [],
                 },
             ],
         )
@@ -195,6 +220,59 @@ class GerarRoteiroTest(unittest.TestCase):
         self.assertEqual(self._run(c)[0], "Titulo bom palavra")
         self.assertEqual(self._modelos_usados(c), ["m1", "m1", "m2"])
         sleep.assert_called_once_with(5.0)
+
+    def test_revisao_503_tenta_novamente_sem_regerar_o_roteiro(self, sleep):
+        c = _client(_resp(JSON_COM_ALEGACAO), _api(503), _resp(REVISAO_OK))
+        self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+        self.assertEqual(self._modelos_usados(c), ["m1", "m1", "m1"])
+        self.assertEqual(c.models.generate_content.call_count, 3)
+        sleep.assert_called_once_with(ss.GEMINI_503_RETRY_DELAY)
+        tentativa = ss.ultimas_tentativas()[0]
+        self.assertEqual(tentativa["tentativas_revisao_factual"], 2)
+        self.assertEqual(len(tentativa["chamadas_revisao_factual"]), 2)
+
+    def test_timeout_na_revisao_usa_backoff_e_nao_regera_o_roteiro(self, sleep):
+        c = _client(
+            _resp(JSON_COM_ALEGACAO),
+            TimeoutError("timeout"),
+            _resp(REVISAO_OK),
+        )
+        with mock.patch.object(ss.random, "uniform", return_value=0):
+            self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+        self.assertEqual(c.models.generate_content.call_count, 3)
+        sleep.assert_called_once_with(ss.RETRY_BACKOFF_BASE)
+        self.assertEqual(ss.ultimas_tentativas()[0]["tentativas_revisao_factual"], 2)
+
+    def test_revisao_429_persistente_registra_tres_chamadas_e_falha(self, sleep):
+        c = _client(
+            _resp(JSON_COM_ALEGACAO),
+            _quota_api(),
+            _quota_api(),
+            _quota_api(),
+        )
+        with mock.patch.dict(os.environ, {"GEMINI_MODELS": "m1"}):
+            with mock.patch.object(ss.random, "uniform", return_value=0):
+                with self.assertRaises(RuntimeError):
+                    self._run(c)
+        self.assertEqual(c.models.generate_content.call_count, 4)
+        sleep.assert_has_calls([mock.call(1.0), mock.call(2.0)])
+        tentativa = ss.ultimas_tentativas()[0]
+        self.assertEqual(tentativa["motivo"], "api_transitorio")
+        self.assertEqual(tentativa["tentativas_revisao_factual"], 3)
+        self.assertEqual(len(tentativa["chamadas_revisao_factual"]), 3)
+
+    def test_geracao_invalida_nao_inicia_revisao(self, sleep):
+        c = _client(_resp("nao e json"), _resp(JSON_OK))
+        self.assertEqual(self._run(c)[0], "Titulo bom palavra")
+        self.assertEqual(c.models.generate_content.call_count, 2)
+        self.assertEqual(
+            [t["tentativas_revisao_factual"] for t in ss.ultimas_tentativas()],
+            [0, 0],
+        )
+        self.assertEqual(
+            [t["chamadas_revisao_factual"] for t in ss.ultimas_tentativas()],
+            [[], []],
+        )
 
     def test_401_permanente_falha_sem_retry(self, sleep):
         c = _client(_api(401))
