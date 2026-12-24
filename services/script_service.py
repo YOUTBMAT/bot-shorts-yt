@@ -33,6 +33,7 @@ RETRY_BACKOFF_BASE = 1.0
 RETRY_BACKOFF_JITTER = 0.5
 GEMINI_503_RETRY_DELAY = 5.0
 GEMINI_503_MAX_ATTEMPTS = 2
+GEMINI_REVIEW_MAX_ATTEMPTS = 3
 GEMINI_SDK_MAX_ATTEMPTS = 1
 SCENE_QUERIES_ENV_VAR = "SHORTS_SCENE_QUERIES"
 SCENE_QUERY_COUNT = 2
@@ -346,6 +347,12 @@ def _classificar_erro(err: Exception) -> str:
     return "permanente"
 
 
+def _revisao_factual_transitoria(err: Exception) -> bool:
+    if isinstance(err, errors.APIError):
+        return err.code in (429, 503)
+    return isinstance(err, (TimeoutError, httpx.TimeoutException))
+
+
 def _mensagem_permanente(modelo: str, err: Exception) -> str:
     codigo = getattr(err, "code", None)
     if codigo in (401, 403):
@@ -458,13 +465,40 @@ def _checar_editorial(
         raise ValueError("Reprovado editorialmente: " + "; ".join(motivos))
     if not alegacoes:
         return alegacoes
-    revisao = _chamar_json(
-        client,
-        modelo,
-        _prompt_revisao(titulo, roteiro, alegacoes),
-        metricas=metricas,
-        etapa="revisao_factual",
-    )
+    prompt_revisao = _prompt_revisao(titulo, roteiro, alegacoes)
+    for tentativa_revisao in range(1, GEMINI_REVIEW_MAX_ATTEMPTS + 1):
+        metrica_chamada = _nova_metrica_chamada()
+        if metricas is not None:
+            metricas["tentativas_revisao_factual"] += 1
+        try:
+            revisao = _chamar_json(
+                client,
+                modelo,
+                prompt_revisao,
+                metricas={"revisao_factual": metrica_chamada},
+                etapa="revisao_factual",
+            )
+        except Exception as err:
+            if (
+                not _revisao_factual_transitoria(err)
+                or tentativa_revisao == GEMINI_REVIEW_MAX_ATTEMPTS
+            ):
+                raise
+            if isinstance(err, errors.APIError) and err.code == 503:
+                espera = GEMINI_503_RETRY_DELAY
+            else:
+                espera = RETRY_BACKOFF_BASE * (2 ** (tentativa_revisao - 1))
+                espera += random.uniform(0, RETRY_BACKOFF_JITTER)
+            print(
+                f"Revisão factual transitória; nova tentativa em {espera:.1f} segundos..."
+            )
+            time.sleep(espera)
+            continue
+        finally:
+            if metricas is not None:
+                metricas["revisao_factual"].update(metrica_chamada)
+                metricas["chamadas_revisao_factual"].append(dict(metrica_chamada))
+        break
     motivos = editorial.alegacoes_reprovadas(alegacoes, revisao)
     if motivos:
         raise ValueError("Reprovado na revisão: " + "; ".join(motivos))
@@ -549,6 +583,8 @@ def gerar_roteiro_gemini() -> Tuple[str, str]:
             metricas = {
                 "geracao": _nova_metrica_chamada(),
                 "revisao_factual": _nova_metrica_chamada(),
+                "tentativas_revisao_factual": 0,
+                "chamadas_revisao_factual": [],
             }
             try:
                 print(f"Tentando '{modelo}' (tentativa {tentativa}/{MAX_RETRIES})...")
